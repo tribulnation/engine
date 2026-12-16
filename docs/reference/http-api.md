@@ -36,6 +36,18 @@ The manager serves JSON under `/api` on its port (`http://localhost:3121` by def
 | Debug | `GET /api/debug/memory` | Manager memory diagnostics |
 | Sim | `/api/sim/...` | Sim panel routes, only under `tn engine sim` |
 
+## Scopes
+
+An authenticating proxy, such as a node's front door, passes the scopes it verified in `X-TN-Scopes` (comma-separated), after dropping any copy the client sent. A request with that header reaches only what its scopes cover:
+
+| Scope | Reaches |
+| --- | --- |
+| `read` | Every `GET` route and the websockets |
+| `trade` | What `read` reaches, plus the stack writes: `PUT`, `DELETE /api/stacks/{name}`, `.../pause`, `.../resume`, `pause-all`, `resume-all` |
+| none | `POST /api/processes`, the raw task controls (`POST T`, `POST T/restart`, `DELETE T`, `DELETE T/logs`), `/api/debug/memory` and `/api/sim/*`, whatever the scopes |
+
+Anything else gets `403` naming the scope it needs (a websocket is closed with `1008`). A request without the header reaches every route, as before, so the proxy must be the only way in from outside the host. Each route's scope is listed in `tribulnation.engine.manager.scopes.SCOPES`.
+
 ## Tasks
 
 A task is `{process, id, key, status, params, start, attempt, stop_reason, error, traceback, started_at, stopped_at}`. `start` counts the key's starts across manager restarts; `attempt` counts attempts within the current start. Live tasks also carry `states`, `targets` (the tasks their requirements resolve to) and, with workers, `worker`. Long values arrive as a preview with `truncated: true`.
