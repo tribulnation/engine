@@ -1,14 +1,17 @@
 """Planning a stack: the steps from live tasks to desired ones, in dependency order.
 
 The engine checks only what it knows itself (`stacks.checks`). The token binds
-a confirmation to exactly the plan that was shown.
+a confirmation to exactly the plan that was shown. It is keyed with a secret the
+process makes at start, so seeing a plan is not enough to compute its token.
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 import hashlib
+import hmac
 import json
+import secrets
 
 from typing_extensions import Any, Literal
 
@@ -261,10 +264,21 @@ def plan_token(draft: Draft, spec: StackSpec, *, delete: bool, pause: bool) -> s
   return token_of(content)
 
 
+TOKEN_KEY = secrets.token_bytes(32)
+"""Keys `token_of`, random per process: only the engine can make a token, and one
+made before a restart no longer matches (the caller gets the new plan, as for
+any change)."""
+
+
 def token_of(content: object, /) -> str:
-  """A confirmation token: a hash of `content`'s canonical JSON."""
+  """A confirmation token: an HMAC-SHA256 of `content`'s canonical JSON."""
   text = json.dumps(content, sort_keys=True, default=str, separators=(',', ':'))
-  return hashlib.sha256(text.encode()).hexdigest()[:32]
+  return hmac.new(TOKEN_KEY, text.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def same_token(token: str, confirm: str, /) -> bool:
+  """Whether `confirm` is `token`, compared in constant time."""
+  return hmac.compare_digest(token, confirm)
 
 
 def finish(
@@ -300,7 +314,7 @@ class PlanRejected(Exception):
 def confirmed(plan: Plan, confirm: str | None, /):
   """Raise `PlanRejected` unless `plan` has token `confirm` (any, if `None`) and
   nothing blocks it."""
-  if confirm is not None and plan.token != confirm:
+  if confirm is not None and not same_token(plan.token, confirm):
     raise PlanRejected(plan, 'changed')
   if plan.blocked:
     raise PlanRejected(plan, 'blocked')

@@ -13,6 +13,12 @@
 
 What changes when you move an engine project or database from an older release.
 
+## From 0.14.1
+
+Nothing to change. One fix:
+
+1. **Plan tokens are keyed:** a stack plan's `confirm` token is now an HMAC with a secret the engine makes at start, not a plain hash of the plan, so anyone who could read a plan could no longer compute its token. A token made before an engine restart gets a `409` with the new plan; plan again and confirm that ([Stacks](../concepts/stacks.md)).
+
 ## From 0.14.0
 
 Nothing to change. New:

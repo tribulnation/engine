@@ -78,7 +78,7 @@ tn engine stack apply btc.toml      # plan, ask, apply exactly that plan
 tn engine stack show btc-basis      # desired, status, drift, live tasks
 ```
 
-Over HTTP, `PUT /api/stacks/{name}` returns the plan. With `?confirm=<token>` it plans again and applies if the token still matches and the plan has no errors; otherwise it answers `409` with the new plan. Error and warning messages are not part of the token, only their ids.
+Over HTTP, `PUT /api/stacks/{name}` returns the plan. With `?confirm=<token>` it plans again and applies if the token still matches and the plan has no errors; otherwise it answers `409` with the new plan. Error and warning messages are not part of the token, only their ids. The token is keyed with a secret the engine makes at start: seeing a plan is not enough to compute it, and a token from before a restart gets the new plan.
 
 - **Steps**: `create`, `restart` (with the params `diff` and the tasks it `disrupts`), `stop` for a task that left the stack, and `unchanged`. An `unchanged` step marked `adopt` takes a running unmanaged task into the stack.
 - **Order**: stops first, dependents before what they require, then creates and restarts in layers, requirements first.
