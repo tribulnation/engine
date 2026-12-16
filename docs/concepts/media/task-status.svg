@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="440" viewBox="0 0 720 440" role="img" aria-label="Task statuses and the transitions between them">
+<title>Task statuses and the transitions between them</title>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; fill: #1f2328; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+.title { font-size: 15px; font-weight: 600; }
+.small { font-size: 12.5px; }
+.muted { fill: #59636e; }
+.bg { fill: #ffffff; stroke: #d0d7de; }
+.box { fill: #f6f8fa; stroke: #8c959f; }
+.run { fill: #dafbe1; stroke: #1a7f37; }
+.wait { fill: #fff8c5; stroke: #9a6700; }
+.err { fill: #fff1e5; stroke: #bc4c00; }
+.idle { fill: #ddf4ff; stroke: #0969da; }
+.final { stroke-width: 2.5; }
+.dash { stroke-dasharray: 5 4; }
+.group { fill: none; stroke: #8c959f; stroke-dasharray: 5 4; }
+.link { stroke: #59636e; stroke-width: 1.5; fill: none; }
+.head { fill: #59636e; }
+.dot { fill: #59636e; }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc; }
+  .muted { fill: #9198a1; }
+  .bg { fill: #0d1117; stroke: #3d444d; }
+  .box { fill: #151b23; stroke: #656c76; }
+  .run { fill: #10261a; stroke: #3fb950; }
+  .wait { fill: #2a2312; stroke: #d29922; }
+  .err { fill: #2b1a0f; stroke: #f0883e; }
+  .idle { fill: #0c2135; stroke: #4493f8; }
+  .group { stroke: #656c76; }
+  .link { stroke: #9198a1; }
+  .head, .dot { fill: #9198a1; }
+}
+</style>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker></defs>
+<rect x="0.5" y="0.5" width="719" height="439" rx="12" class="bg"/>
+<rect x="40" y="36" width="150" height="48" rx="7" class="err final"/>
+<text x="115.0" y="57.0" class="mono title" text-anchor="middle">error</text>
+<text x="115.0" y="75.0" class="small muted" text-anchor="middle">final</text>
+<rect x="285" y="36" width="150" height="48" rx="7" class="wait"/>
+<text x="360.0" y="57.0" class="mono title" text-anchor="middle">waiting</text>
+<text x="360.0" y="75.0" class="small muted" text-anchor="middle">for requirements</text>
+<rect x="40" y="180" width="150" height="48" rx="7" class="idle"/>
+<text x="115.0" y="201.0" class="mono title" text-anchor="middle">starting</text>
+<text x="115.0" y="219.0" class="small muted" text-anchor="middle">attempt scheduled</text>
+<rect x="530" y="180" width="150" height="48" rx="7" class="run"/>
+<text x="605.0" y="201.0" class="mono title" text-anchor="middle">running</text>
+<text x="605.0" y="219.0" class="small muted" text-anchor="middle">inside run()</text>
+<rect x="530" y="330" width="150" height="48" rx="7" class="box"/>
+<text x="605.0" y="351.0" class="mono title" text-anchor="middle">stopping</text>
+<text x="605.0" y="369.0" class="small muted" text-anchor="middle">shutdown(reason)</text>
+<rect x="285" y="330" width="150" height="48" rx="7" class="box final"/>
+<text x="360.0" y="351.0" class="mono title" text-anchor="middle">stopped</text>
+<text x="360.0" y="369.0" class="small muted" text-anchor="middle">final</text>
+<circle cx="115" cy="146" r="5" class="dot"/>
+<polyline points="115,151 115,178" class="link" marker-end="url(#head)"/>
+<text x="123" y="150" class="small muted" text-anchor="start">spawn</text>
+<polyline points="190,204 528,204" class="link" marker-end="url(#head)"/>
+<text x="265" y="222" class="small muted" text-anchor="middle">requirements hold</text>
+<polyline points="170,180 170,130 320,130 320,86" class="link" marker-end="url(#head)"/>
+<text x="245" y="124" class="small muted" text-anchor="middle">missing</text>
+<polyline points="435,60 605,60 605,178" class="link" marker-end="url(#head)"/>
+<text x="520" y="52" class="small muted" text-anchor="middle">they hold</text>
+<polyline points="283,60 192,60" class="link" marker-end="url(#head)"/>
+<text x="238" y="52" class="small muted" text-anchor="middle">timeout*</text>
+<polyline points="60,180 60,86" class="link" marker-end="url(#head)"/>
+<text x="66" y="108" class="small muted mono" text-anchor="start">__init__</text>
+<text x="66" y="124" class="small muted" text-anchor="start">raised</text>
+<polyline points="365,86 365,328" class="link" marker-end="url(#head)"/>
+<text x="371" y="316" class="small muted" text-anchor="start">stop</text>
+<polyline points="115,228 115,354 283,354" class="link" marker-end="url(#head)"/>
+<text x="200" y="346" class="small muted" text-anchor="middle">stop</text>
+<polyline points="605,228 605,328" class="link" marker-end="url(#head)"/>
+<text x="612" y="280" class="small muted" text-anchor="start">always</text>
+<polyline points="528,354 437,354" class="link" marker-end="url(#head)"/>
+<text x="482" y="346" class="small muted" text-anchor="middle">done</text>
+<polyline points="560,330 560,290 150,290 150,230" class="link" marker-end="url(#head)"/>
+<text x="470" y="284" class="small muted" text-anchor="middle">restart or recovery</text>
+<polyline points="660,378 660,402 20,402 20,60 38,60" class="link" marker-end="url(#head)"/>
+<text x="340" y="396" class="small muted" text-anchor="middle">error, no restart left</text>
+<text x="40" y="424" class="small muted" text-anchor="start">* a failed wait ends the attempt as an error: a policy that restarts sends it back to starting</text>
+</svg>

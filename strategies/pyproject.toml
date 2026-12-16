@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tribulnation-strategies"
+version = "0.1.0"
+authors = [
+  {name="Marcel Claramunt", email="marcel@tribulnation.com"}
+]
+description = "Built-in strategies for the Tribulnation trading engine"
+# The engine's `strategies` extra pins this package back; widen both ranges together.
+dependencies = [
+  "tribulnation-engine>=0.14.0,<0.15",
+]
+requires-python = ">=3.12"
+readme = {file="README.md", content-type="text/markdown"}
+license = "MIT"
+
+[project.urls]
+repo = "https://github.com/tribulnation/engine.git"
+
+[project.optional-dependencies]
+test = [
+  "pytest",
+  "pytest-asyncio",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["tribulnation.strategies*"]
+
+[tool.setuptools.package-data]
+"tribulnation.strategies" = ["py.typed"]

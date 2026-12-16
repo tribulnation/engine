@@ -1,0 +1,1214 @@
+{
+  "version": 3,
+  "processes": [
+    {
+      "name": "depth-listener",
+      "type": "DepthListener",
+      "file": "procs.py",
+      "line": 35,
+      "doc": "Stream one market's order book and keep its top levels.",
+      "target": "procs:DepthListener",
+      "id": null,
+      "restart": {
+        "on": "error",
+        "delay": 1.0,
+        "max_attempts": null,
+        "limit": null,
+        "backoff": 1.0,
+        "max_delay": null,
+        "reset_after": 60.0
+      },
+      "setup": null,
+      "shutdown": null,
+      "colocation": [],
+      "params": [
+        {
+          "name": "market",
+          "type": "str",
+          "schema": {
+            "description": "Market whose order book to stream.",
+            "format": "market-id",
+            "title": "Market",
+            "type": "string"
+          },
+          "required": true,
+          "doc": "Market whose order book to stream."
+        },
+        {
+          "name": "levels",
+          "type": "int",
+          "schema": {
+            "default": 10,
+            "description": "Price levels kept per side.",
+            "title": "Levels",
+            "type": "integer"
+          },
+          "required": false,
+          "doc": "Price levels kept per side.",
+          "default": 10
+        }
+      ],
+      "requires": [],
+      "states": [
+        {
+          "name": "live",
+          "line": 40,
+          "type": "bool",
+          "doc": "Whether the book stream is connected and current.",
+          "default": false,
+          "ui": true
+        },
+        {
+          "name": "depth",
+          "line": 42,
+          "type": "dict[str, str]",
+          "doc": "Size within 10 bps of the mid, per side.",
+          "default": {},
+          "ui": false
+        }
+      ],
+      "streams": [],
+      "rpcs": [],
+      "loops": [],
+      "handlers": [],
+      "metrics": []
+    },
+    {
+      "name": "venue-status",
+      "type": "VenueStatus",
+      "file": "procs.py",
+      "line": 55,
+      "doc": "Poll a venue and keep whether it answers, and how fast.",
+      "target": "procs:VenueStatus",
+      "id": null,
+      "restart": {
+        "on": "error",
+        "delay": 5.0,
+        "max_attempts": null,
+        "limit": null,
+        "backoff": 1.0,
+        "max_delay": null,
+        "reset_after": 60.0
+      },
+      "setup": null,
+      "shutdown": null,
+      "colocation": [],
+      "params": [
+        {
+          "name": "market",
+          "type": "str",
+          "schema": {
+            "description": "A market of the venue, polled for its time.",
+            "format": "market-id",
+            "title": "Market",
+            "type": "string"
+          },
+          "required": true,
+          "doc": "A market of the venue, polled for its time."
+        }
+      ],
+      "requires": [],
+      "states": [
+        {
+          "name": "live",
+          "line": 60,
+          "type": "bool",
+          "doc": "Whether the venue answered the last poll.",
+          "default": false,
+          "ui": true
+        },
+        {
+          "name": "updated",
+          "line": 62,
+          "type": "str | None",
+          "doc": "When the venue last answered.",
+          "default": null,
+          "ui": true
+        },
+        {
+          "name": "latency",
+          "line": 64,
+          "type": "float | None",
+          "doc": "Seconds the last poll took.",
+          "default": null,
+          "ui": true
+        }
+      ],
+      "streams": [],
+      "rpcs": [],
+      "loops": [],
+      "handlers": [],
+      "metrics": []
+    },
+    {
+      "name": "account",
+      "type": "Account",
+      "file": "procs.py",
+      "line": 79,
+      "doc": "Keep an account's balances, and what open orders hold of them.",
+      "target": "procs:Account",
+      "id": null,
+      "restart": {
+        "on": "error",
+        "delay": 2.0,
+        "max_attempts": null,
+        "limit": null,
+        "backoff": 1.0,
+        "max_delay": null,
+        "reset_after": 60.0
+      },
+      "setup": null,
+      "shutdown": null,
+      "colocation": [],
+      "params": [
+        {
+          "name": "account",
+          "type": "str",
+          "schema": {
+            "description": "Account whose balances to keep.",
+            "format": "account-id",
+            "title": "Account",
+            "type": "string"
+          },
+          "required": true,
+          "doc": "Account whose balances to keep."
+        },
+        {
+          "name": "poll_interval",
+          "type": "timedelta",
+          "schema": {
+            "default": "PT5S",
+            "description": "Time between balance reads.",
+            "format": "duration",
+            "title": "Poll Interval",
+            "type": "string"
+          },
+          "required": false,
+          "doc": "Time between balance reads.",
+          "default": "PT5S"
+        }
+      ],
+      "requires": [],
+      "states": [
+        {
+          "name": "balances",
+          "line": 84,
+          "type": "dict[str, str]",
+          "doc": "Balance per collateral.",
+          "default": {},
+          "ui": true
+        },
+        {
+          "name": "held",
+          "line": 86,
+          "type": "dict[str, str]",
+          "doc": "Balance held by open orders, per collateral.",
+          "default": {},
+          "ui": true
+        },
+        {
+          "name": "free",
+          "line": 88,
+          "type": "dict[str, str]",
+          "doc": "Balance not held, per collateral.",
+          "default": {},
+          "ui": true
+        }
+      ],
+      "streams": [],
+      "rpcs": [
+        {
+          "name": "hold",
+          "line": 92,
+          "args": [
+            {
+              "name": "collateral",
+              "type": "str",
+              "keyword": false
+            },
+            {
+              "name": "amount",
+              "type": "Decimal",
+              "keyword": false
+            }
+          ],
+          "returns": "bool",
+          "timeout": 5.0,
+          "doc": "Hold `amount` of `collateral` for an order; `False` if it isn't free."
+        }
+      ],
+      "loops": [],
+      "handlers": [],
+      "metrics": []
+    },
+    {
+      "name": "orders",
+      "type": "Orders",
+      "file": "procs.py",
+      "line": 108,
+      "doc": "Place and cancel every order on one market, within its position limits.",
+      "target": "procs:Orders",
+      "id": null,
+      "restart": {
+        "on": "error",
+        "delay": 1.0,
+        "max_attempts": null,
+        "limit": null,
+        "backoff": 2,
+        "max_delay": 30,
+        "reset_after": 60.0
+      },
+      "setup": "Read the market's rules and the current position; then `ready`.",
+      "shutdown": "Cancel every open order.",
+      "colocation": [],
+      "params": [
+        {
+          "name": "market",
+          "type": "MarketSpec",
+          "schema": {
+            "description": "Market to place orders on.",
+            "format": "market-spec",
+            "properties": {
+              "market": {
+                "format": "market-id",
+                "title": "Market",
+                "type": "string"
+              },
+              "multiplier": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "default": "1",
+                "title": "Multiplier"
+              }
+            },
+            "required": [
+              "market"
+            ],
+            "title": "MarketSpec",
+            "type": "object"
+          },
+          "required": true,
+          "doc": "Market to place orders on."
+        },
+        {
+          "name": "max_long",
+          "type": "Decimal",
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "description": "Largest long position, in asset units.",
+            "title": "Max Long"
+          },
+          "required": false,
+          "doc": "Largest long position, in asset units.",
+          "default": "0"
+        },
+        {
+          "name": "max_short",
+          "type": "Decimal",
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "description": "Largest short position, in asset units.",
+            "title": "Max Short"
+          },
+          "required": false,
+          "doc": "Largest short position, in asset units.",
+          "default": "0"
+        }
+      ],
+      "requires": [
+        {
+          "name": "account",
+          "line": 127,
+          "process": "account",
+          "type": "Account",
+          "all": false,
+          "optional": false,
+          "colocate": false,
+          "when": null,
+          "when_kind": null,
+          "key": "self.params.market.market.split(':')[0]",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        }
+      ],
+      "states": [
+        {
+          "name": "ready",
+          "line": 113,
+          "type": "bool",
+          "doc": "Whether the position is known and orders may be placed.",
+          "default": false,
+          "ui": true
+        },
+        {
+          "name": "position",
+          "line": 115,
+          "type": "str",
+          "doc": "Signed position, in asset units.",
+          "default": "0",
+          "ui": true
+        },
+        {
+          "name": "orders",
+          "line": 117,
+          "type": "list[dict[str, str]]",
+          "doc": "Open orders.",
+          "default": [],
+          "ui": true
+        },
+        {
+          "name": "inflight",
+          "line": 119,
+          "type": "dict[str, str]",
+          "doc": "Quantity sent and not yet confirmed, per side.",
+          "default": {},
+          "ui": true
+        },
+        {
+          "name": "room",
+          "line": 121,
+          "type": "dict[str, str]",
+          "doc": "Quantity that may still be added within the limits, per side.",
+          "default": {},
+          "ui": true
+        }
+      ],
+      "streams": [
+        {
+          "name": "fills",
+          "line": 123,
+          "type": "dict[str, str]",
+          "doc": "Every fill on the market."
+        }
+      ],
+      "rpcs": [
+        {
+          "name": "place",
+          "line": 137,
+          "args": [
+            {
+              "name": "side",
+              "type": "str",
+              "keyword": false
+            },
+            {
+              "name": "price",
+              "type": "Decimal",
+              "keyword": false
+            },
+            {
+              "name": "qty",
+              "type": "Decimal",
+              "keyword": false
+            }
+          ],
+          "returns": "str",
+          "timeout": 5.0,
+          "doc": "Place a limit order; its client order id."
+        },
+        {
+          "name": "cancel",
+          "line": 142,
+          "args": [
+            {
+              "name": "client_id",
+              "type": "str",
+              "keyword": false
+            }
+          ],
+          "returns": "bool",
+          "timeout": 5.0,
+          "doc": "Cancel an order; `False` if it was no longer open."
+        }
+      ],
+      "loops": [],
+      "handlers": [],
+      "metrics": []
+    },
+    {
+      "name": "allocator",
+      "type": "Allocator",
+      "file": "procs.py",
+      "line": 158,
+      "doc": "Split order capacity across several markets of one asset, by price and room.",
+      "target": "procs:Allocator",
+      "id": null,
+      "restart": {
+        "on": "error",
+        "delay": 1.0,
+        "max_attempts": null,
+        "limit": null,
+        "backoff": 2,
+        "max_delay": 30,
+        "reset_after": 60.0
+      },
+      "setup": "Load every market's rules and fees; then `ready`.",
+      "shutdown": null,
+      "colocation": [],
+      "params": [
+        {
+          "name": "markets",
+          "type": "list[MarketSpec]",
+          "schema": {
+            "description": "Markets to allocate across; ties go to the one listed first.",
+            "items": {
+              "description": "A market and its contract multiplier, as a params field.\n\nA plain market ID validates as a spec with multiplier 1, so `'hl::BTC'` works\nwherever a `MarketSpec` is expected (e.g. in `engine.toml`). Specs are hashable, so\nthey fit in `set[MarketSpec]` params.\n\nExamples:\n  ```python\n  class HedgerParams(BaseParams):\n    hedges: set[MarketSpec]\n\n\n  HedgerParams.model_validate(\n    {'hedges': ['hl::BTC', {'market': 'hl::kPEPE', 'multiplier': 1000}]}\n  )\n  ```",
+              "format": "market-spec",
+              "properties": {
+                "market": {
+                  "format": "market-id",
+                  "title": "Market",
+                  "type": "string"
+                },
+                "multiplier": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "default": "1",
+                  "title": "Multiplier"
+                }
+              },
+              "required": [
+                "market"
+              ],
+              "title": "MarketSpec",
+              "type": "object"
+            },
+            "title": "Markets",
+            "type": "array"
+          },
+          "required": true,
+          "doc": "Markets to allocate across; ties go to the one listed first."
+        },
+        {
+          "name": "max_stream_age",
+          "type": "float",
+          "schema": {
+            "default": 1.0,
+            "description": "Seconds after which a market's book, or its venue's status, is stale.",
+            "title": "Max Stream Age",
+            "type": "number"
+          },
+          "required": false,
+          "doc": "Seconds after which a market's book, or its venue's status, is stale.",
+          "default": 1.0
+        },
+        {
+          "name": "stream_ages",
+          "type": "dict[str, float]",
+          "schema": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {},
+            "description": "`max_stream_age` per account, for venues whose feeds are slower or faster.",
+            "propertyNames": {
+              "format": "account-id"
+            },
+            "title": "Stream Ages",
+            "type": "object"
+          },
+          "required": false,
+          "doc": "`max_stream_age` per account, for venues whose feeds are slower or faster.",
+          "default": {}
+        }
+      ],
+      "requires": [
+        {
+          "name": "books",
+          "line": 175,
+          "process": "depth-listener",
+          "type": "DepthListener",
+          "all": true,
+          "optional": false,
+          "colocate": false,
+          "when": null,
+          "when_kind": null,
+          "key": "{s.market: BookParams(market=s.market) for s in self.params.markets}",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        },
+        {
+          "name": "orders",
+          "line": 179,
+          "process": "orders",
+          "type": "Orders",
+          "all": true,
+          "optional": false,
+          "colocate": false,
+          "when": null,
+          "when_kind": null,
+          "key": "{s.market for s in self.params.markets}",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        },
+        {
+          "name": "venues",
+          "line": 183,
+          "process": "venue-status",
+          "type": "VenueStatus",
+          "all": true,
+          "optional": false,
+          "colocate": false,
+          "when": null,
+          "when_kind": null,
+          "key": "{s.market.split(':')[0] for s in self.params.markets}",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        },
+        {
+          "name": "accounts",
+          "line": 187,
+          "process": "account",
+          "type": "Account",
+          "all": true,
+          "optional": false,
+          "colocate": false,
+          "when": null,
+          "when_kind": null,
+          "key": "{s.market.split(':')[0] for s in self.params.markets}",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        }
+      ],
+      "states": [
+        {
+          "name": "ready",
+          "line": 163,
+          "type": "bool",
+          "doc": "Whether every market's rules are loaded.",
+          "default": false,
+          "ui": true
+        },
+        {
+          "name": "capacity",
+          "line": 165,
+          "type": "dict[str, dict[str, str]]",
+          "doc": "Room per market and side.",
+          "default": {},
+          "ui": true
+        },
+        {
+          "name": "allotments",
+          "line": 167,
+          "type": "dict[str, dict[str, str]]",
+          "doc": "Capacity allotted per strategy and side.",
+          "default": {},
+          "ui": true
+        },
+        {
+          "name": "routes",
+          "line": 169,
+          "type": "int",
+          "doc": "Orders routed since start.",
+          "default": 0,
+          "ui": true
+        },
+        {
+          "name": "pending",
+          "line": 171,
+          "type": "str",
+          "doc": "Quantity routed and not yet filled or cancelled.",
+          "default": "0",
+          "ui": true
+        },
+        {
+          "name": "utilization",
+          "line": 194,
+          "type": "str",
+          "doc": "Share of the capacity allotted.",
+          "default": null,
+          "ui": true,
+          "derived": true
+        }
+      ],
+      "streams": [],
+      "rpcs": [
+        {
+          "name": "route",
+          "line": 199,
+          "args": [
+            {
+              "name": "side",
+              "type": "str",
+              "keyword": false
+            },
+            {
+              "name": "qty",
+              "type": "Decimal",
+              "keyword": false
+            }
+          ],
+          "returns": "dict[str, str]",
+          "timeout": 5.0,
+          "doc": "Split `qty` across the markets; the quantity per market."
+        }
+      ],
+      "loops": [],
+      "handlers": [],
+      "metrics": []
+    },
+    {
+      "name": "market-maker",
+      "type": "MarketMaker",
+      "file": "procs.py",
+      "line": 217,
+      "doc": "Quote both sides of one market around the mid, and hedge fills through an allocator.",
+      "target": "procs:MarketMaker",
+      "id": null,
+      "restart": {
+        "on": "error",
+        "delay": 2.0,
+        "max_attempts": null,
+        "limit": null,
+        "backoff": 1.0,
+        "max_delay": null,
+        "reset_after": 60.0
+      },
+      "setup": null,
+      "shutdown": "Withdraw both quotes.",
+      "colocation": [],
+      "params": [
+        {
+          "name": "market",
+          "type": "MarketSpec",
+          "schema": {
+            "description": "Market to quote on.",
+            "format": "market-spec",
+            "properties": {
+              "market": {
+                "format": "market-id",
+                "title": "Market",
+                "type": "string"
+              },
+              "multiplier": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "default": "1",
+                "title": "Multiplier"
+              }
+            },
+            "required": [
+              "market"
+            ],
+            "title": "MarketSpec",
+            "type": "object"
+          },
+          "required": true,
+          "doc": "Market to quote on."
+        },
+        {
+          "name": "allocator",
+          "type": "str",
+          "schema": {
+            "default": "btc",
+            "description": "Allocator that hedges the fills.",
+            "title": "Allocator",
+            "type": "string"
+          },
+          "required": false,
+          "doc": "Allocator that hedges the fills.",
+          "default": "btc"
+        },
+        {
+          "name": "spread_bps",
+          "type": "Decimal",
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "10",
+            "description": "Distance of each quote from the mid, in basis points.",
+            "title": "Spread Bps"
+          },
+          "required": false,
+          "doc": "Distance of each quote from the mid, in basis points.",
+          "default": "10"
+        },
+        {
+          "name": "qty",
+          "type": "Decimal",
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0.01",
+            "description": "Size of each quote.",
+            "title": "Qty"
+          },
+          "required": false,
+          "doc": "Size of each quote.",
+          "default": "0.01"
+        }
+      ],
+      "requires": [
+        {
+          "name": "orders",
+          "line": 226,
+          "process": "orders",
+          "type": "Orders",
+          "all": false,
+          "optional": false,
+          "colocate": false,
+          "when": null,
+          "when_kind": null,
+          "key": "self.params.market.market",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        },
+        {
+          "name": "allocator",
+          "line": 230,
+          "process": "allocator",
+          "type": "Allocator",
+          "all": false,
+          "optional": false,
+          "colocate": false,
+          "when": "ready",
+          "when_kind": "state",
+          "key": "self.params.allocator",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        }
+      ],
+      "states": [
+        {
+          "name": "unhedged",
+          "line": 222,
+          "type": "str",
+          "doc": "Filled quantity not yet hedged.",
+          "default": "0",
+          "ui": true
+        }
+      ],
+      "streams": [],
+      "rpcs": [],
+      "loops": [],
+      "handlers": [],
+      "metrics": []
+    },
+    {
+      "name": "twap",
+      "type": "Twap",
+      "file": "procs.py",
+      "line": 250,
+      "doc": "Trade a quantity in equal slices over a period.",
+      "target": "procs:Twap",
+      "id": null,
+      "restart": {
+        "on": "error",
+        "delay": 5.0,
+        "max_attempts": null,
+        "limit": null,
+        "backoff": 1.0,
+        "max_delay": null,
+        "reset_after": 60.0
+      },
+      "setup": null,
+      "shutdown": null,
+      "colocation": [],
+      "params": [
+        {
+          "name": "market",
+          "type": "MarketSpec",
+          "schema": {
+            "description": "Market to trade on.",
+            "format": "market-spec",
+            "properties": {
+              "market": {
+                "format": "market-id",
+                "title": "Market",
+                "type": "string"
+              },
+              "multiplier": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "default": "1",
+                "title": "Multiplier"
+              }
+            },
+            "required": [
+              "market"
+            ],
+            "title": "MarketSpec",
+            "type": "object"
+          },
+          "required": true,
+          "doc": "Market to trade on."
+        },
+        {
+          "name": "allocator",
+          "type": "str",
+          "schema": {
+            "default": "btc",
+            "description": "Allocator that splits each slice.",
+            "title": "Allocator",
+            "type": "string"
+          },
+          "required": false,
+          "doc": "Allocator that splits each slice.",
+          "default": "btc"
+        },
+        {
+          "name": "qty",
+          "type": "Decimal",
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Total signed quantity to trade.",
+            "title": "Qty"
+          },
+          "required": true,
+          "doc": "Total signed quantity to trade."
+        },
+        {
+          "name": "duration",
+          "type": "timedelta",
+          "schema": {
+            "default": "PT1H",
+            "description": "Time to spread the quantity over.",
+            "format": "duration",
+            "title": "Duration",
+            "type": "string"
+          },
+          "required": false,
+          "doc": "Time to spread the quantity over.",
+          "default": "PT1H"
+        }
+      ],
+      "requires": [
+        {
+          "name": "orders",
+          "line": 259,
+          "process": "orders",
+          "type": "Orders",
+          "all": false,
+          "optional": false,
+          "colocate": false,
+          "when": null,
+          "when_kind": null,
+          "key": "self.params.market.market",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        },
+        {
+          "name": "allocator",
+          "line": 263,
+          "process": "allocator",
+          "type": "Allocator",
+          "all": false,
+          "optional": false,
+          "colocate": false,
+          "when": "ready",
+          "when_kind": "state",
+          "key": "self.params.allocator",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        }
+      ],
+      "states": [
+        {
+          "name": "done",
+          "line": 255,
+          "type": "str",
+          "doc": "Quantity traded so far.",
+          "default": "0",
+          "ui": true
+        }
+      ],
+      "streams": [],
+      "rpcs": [],
+      "loops": [],
+      "handlers": [],
+      "metrics": []
+    },
+    {
+      "name": "grid",
+      "type": "Grid",
+      "file": "procs.py",
+      "line": 280,
+      "doc": "Buy at each level below the price and sell at each level above it.",
+      "target": "procs:Grid",
+      "id": null,
+      "restart": {
+        "on": "error",
+        "delay": 5.0,
+        "max_attempts": null,
+        "limit": null,
+        "backoff": 1.0,
+        "max_delay": null,
+        "reset_after": 60.0
+      },
+      "setup": null,
+      "shutdown": null,
+      "colocation": [],
+      "params": [
+        {
+          "name": "allocator",
+          "type": "str",
+          "schema": {
+            "default": "btc",
+            "description": "Allocator whose markets the grid trades on.",
+            "title": "Allocator",
+            "type": "string"
+          },
+          "required": false,
+          "doc": "Allocator whose markets the grid trades on.",
+          "default": "btc"
+        },
+        {
+          "name": "levels",
+          "type": "list[Decimal]",
+          "schema": {
+            "default": [],
+            "description": "Prices of the grid's levels.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "required": false,
+          "doc": "Prices of the grid's levels.",
+          "default": []
+        },
+        {
+          "name": "interval",
+          "type": "float",
+          "schema": {
+            "default": 1.0,
+            "description": "Seconds between checks of the levels.",
+            "title": "Interval",
+            "type": "number"
+          },
+          "required": false,
+          "doc": "Seconds between checks of the levels.",
+          "default": 1.0
+        }
+      ],
+      "requires": [
+        {
+          "name": "allocator",
+          "line": 291,
+          "process": "allocator",
+          "type": "Allocator",
+          "all": false,
+          "optional": false,
+          "colocate": false,
+          "when": "ready",
+          "when_kind": "state",
+          "key": "self.params.allocator",
+          "calls": null,
+          "reads": null,
+          "doc": null
+        }
+      ],
+      "states": [
+        {
+          "name": "net",
+          "line": 285,
+          "type": "str",
+          "doc": "Net quantity bought across the levels.",
+          "default": "0",
+          "ui": true
+        },
+        {
+          "name": "filled",
+          "line": 287,
+          "type": "int",
+          "doc": "Levels filled since start.",
+          "default": 0,
+          "ui": true
+        }
+      ],
+      "streams": [],
+      "rpcs": [],
+      "loops": [],
+      "handlers": [],
+      "metrics": []
+    },
+    {
+      "name": "spread-watch",
+      "type": "SpreadWatch",
+      "file": null,
+      "line": 24,
+      "doc": "Stream a market's order book and keep its spread, in price and in basis points.",
+      "target": "tribulnation.strategies.spread_watch:SpreadWatch",
+      "id": null,
+      "restart": {
+        "on": "error",
+        "delay": 5.0,
+        "max_attempts": null,
+        "limit": null,
+        "backoff": 1.0,
+        "max_delay": null,
+        "reset_after": 60.0
+      },
+      "setup": null,
+      "shutdown": null,
+      "colocation": [],
+      "params": [
+        {
+          "name": "market",
+          "type": "str",
+          "schema": {
+            "default": "hl::BTC",
+            "description": "Market whose order book to stream.",
+            "format": "market-id",
+            "title": "Market",
+            "type": "string"
+          },
+          "required": false,
+          "doc": "Market whose order book to stream.",
+          "default": "hl::BTC"
+        },
+        {
+          "name": "wide_bps",
+          "type": "Decimal",
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "10",
+            "description": "Log at warning level while the spread is wider than this, in basis points of the mid.",
+            "title": "Wide Bps"
+          },
+          "required": false,
+          "doc": "Log at warning level while the spread is wider than this, in basis points of the mid.",
+          "default": "10"
+        },
+        {
+          "name": "log_every",
+          "type": "timedelta",
+          "schema": {
+            "default": "PT10S",
+            "description": "Time between log lines; the States update on every book.",
+            "format": "duration",
+            "title": "Log Every",
+            "type": "string"
+          },
+          "required": false,
+          "doc": "Time between log lines; the States update on every book.",
+          "default": "PT10S"
+        },
+        {
+          "name": "quiet",
+          "type": "bool",
+          "schema": {
+            "default": false,
+            "description": "Log only spreads wider than `wide_bps`.",
+            "title": "Quiet",
+            "type": "boolean"
+          },
+          "required": false,
+          "doc": "Log only spreads wider than `wide_bps`.",
+          "default": false
+        }
+      ],
+      "requires": [],
+      "states": [
+        {
+          "name": "spread",
+          "line": 29,
+          "type": "Decimal | None",
+          "doc": "Best ask minus best bid; `None` while a side of the book is empty.",
+          "default": null,
+          "ui": true
+        },
+        {
+          "name": "spread_bps",
+          "line": 31,
+          "type": "Decimal | None",
+          "doc": "The spread in basis points of the mid, to two decimals.",
+          "default": null,
+          "ui": true
+        }
+      ],
+      "streams": [],
+      "rpcs": [],
+      "loops": [],
+      "handlers": [],
+      "metrics": []
+    }
+  ]
+}

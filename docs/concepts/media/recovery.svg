@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="690" height="280" viewBox="0 0 690 280" role="img" aria-label="A crash of the Hedger seen from the Maker that requires it">
+<title>A crash of the Hedger seen from the Maker that requires it</title>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; fill: #1f2328; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+.title { font-size: 15px; font-weight: 600; }
+.small { font-size: 12.5px; }
+.muted { fill: #59636e; }
+.bg { fill: #ffffff; stroke: #d0d7de; }
+.box { fill: #f6f8fa; stroke: #8c959f; }
+.run { fill: #dafbe1; stroke: #1a7f37; }
+.wait { fill: #fff8c5; stroke: #9a6700; }
+.err { fill: #fff1e5; stroke: #bc4c00; }
+.idle { fill: #ddf4ff; stroke: #0969da; }
+.final { stroke-width: 2.5; }
+.dash { stroke-dasharray: 5 4; }
+.group { fill: none; stroke: #8c959f; stroke-dasharray: 5 4; }
+.link { stroke: #59636e; stroke-width: 1.5; fill: none; }
+.head { fill: #59636e; }
+.dot { fill: #59636e; }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc; }
+  .muted { fill: #9198a1; }
+  .bg { fill: #0d1117; stroke: #3d444d; }
+  .box { fill: #151b23; stroke: #656c76; }
+  .run { fill: #10261a; stroke: #3fb950; }
+  .wait { fill: #2a2312; stroke: #d29922; }
+  .err { fill: #2b1a0f; stroke: #f0883e; }
+  .idle { fill: #0c2135; stroke: #4493f8; }
+  .group { stroke: #656c76; }
+  .link { stroke: #9198a1; }
+  .head, .dot { fill: #9198a1; }
+}
+</style>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker></defs>
+<rect x="0.5" y="0.5" width="689" height="279" rx="12" class="bg"/>
+<text x="20" y="84" class="mono title" text-anchor="start">hedger/btc</text>
+<text x="20" y="184" class="mono title" text-anchor="start">maker/btc</text>
+<rect x="130" y="64" width="170" height="30" rx="5" class="run"/>
+<text x="215.0" y="84" class="small" text-anchor="middle">#1 running</text>
+<rect x="300" y="64" width="50" height="30" rx="5" class="box"/>
+<text x="325.0" y="84" class="small" text-anchor="middle"></text>
+<rect x="350" y="64" width="110" height="30" rx="5" class="idle"/>
+<text x="405.0" y="84" class="small" text-anchor="middle">restart delay</text>
+<rect x="460" y="64" width="210" height="30" rx="5" class="run"/>
+<text x="565.0" y="84" class="small" text-anchor="middle">#2 running</text>
+<rect x="130" y="164" width="170" height="30" rx="5" class="run"/>
+<text x="215.0" y="184" class="small" text-anchor="middle">#1 running</text>
+<rect x="300" y="164" width="50" height="30" rx="5" class="box"/>
+<text x="325.0" y="184" class="small" text-anchor="middle"></text>
+<rect x="350" y="164" width="120" height="30" rx="5" class="wait"/>
+<text x="410.0" y="184" class="small" text-anchor="middle">#2 waiting</text>
+<rect x="470" y="164" width="200" height="30" rx="5" class="run"/>
+<text x="570.0" y="184" class="small" text-anchor="middle">#2 running</text>
+<text x="300" y="54" class="small muted" text-anchor="start">raises, then shutdown(&#x27;error&#x27;)</text>
+<text x="325" y="218" class="small muted mono" text-anchor="middle">shutdown(&#x27;dependency&#x27;)</text>
+<polyline points="300,96 300,162" class="link dash" marker-end="url(#head)"/>
+<text x="294" y="136" class="small muted" text-anchor="end">run cancelled</text>
+<polyline points="466,96 466,162" class="link dash" marker-end="url(#head)"/>
+<text x="474" y="126" class="small muted" text-anchor="start">connected = True:</text>
+<text x="474" y="142" class="small muted" text-anchor="start">the requirement holds</text>
+<text x="130" y="246" class="small muted" text-anchor="start">The Maker recovers at once, outside its restart policy and budgets;</text>
+<text x="130" y="262" class="small muted" text-anchor="start">the Hedger restarts by its own policy.</text>
+</svg>

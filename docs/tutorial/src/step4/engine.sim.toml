@@ -1,0 +1,19 @@
+[engine]
+processes = ["mid:Mid", "quote:Quote"]
+
+[[tasks]]
+process = "quote"
+id      = "btc"
+args    = { market = "sim:perp:BTC" }
+
+[sim.assets.BTC]
+price = "60000"
+
+[sim.assets.ETH]
+price = "3000"
+
+[sim.accounts.sim.markets.BTC]
+asset = "BTC"
+
+[sim.accounts.sim.markets.ETH]
+asset = "ETH"

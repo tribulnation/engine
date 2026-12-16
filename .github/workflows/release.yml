@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-release-${{ github.head_ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.pull_request.merged == true && github.head_ref == 'release/engine'
+    uses: ./.github/workflows/check.yml
+    with:
+      ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          if ! gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release create "v$VERSION" dist/* \
+              --target "$RELEASE_SHA" \
+              --title "Engine $VERSION" \
+              --generate-notes \
+              --notes "Published to https://pypi.org/project/tribulnation-engine/$VERSION/"
+          fi
+
+  # tribulnation-strategies (`strategies/`), released by merging a `release/strategies` branch.
+  strategies-build:
+    if: github.event.pull_request.merged == true && github.head_ref == 'release/strategies'
+    uses: ./.github/workflows/check.yml
+    with:
+      ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+  strategies-publish:
+    needs: strategies-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: strategies-distributions
+          path: dist
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.strategies-build.outputs.strategies-version }}
+          RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          if ! gh release view "strategies-v$VERSION" >/dev/null 2>&1; then
+            # Notes from the previous strategies tag; the first release has none, and
+            # generated notes would list every engine change since the last engine release.
+            previous=$(git tag --list 'strategies-v*' --sort=-v:refname | head -n 1)
+            gh release create "strategies-v$VERSION" dist/* \
+              --target "$RELEASE_SHA" \
+              --title "Strategies $VERSION" \
+              --latest=false \
+              ${previous:+--generate-notes --notes-start-tag "$previous"} \
+              --notes "Published to https://pypi.org/project/tribulnation-strategies/$VERSION/"
+          fi

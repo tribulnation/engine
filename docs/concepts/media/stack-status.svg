@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="690" height="434" viewBox="0 0 690 434" role="img" aria-label="Stack statuses and what moves a stack between them">
+<title>Stack statuses and what moves a stack between them</title>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; fill: #1f2328; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+.title { font-size: 15px; font-weight: 600; }
+.small { font-size: 12.5px; }
+.muted { fill: #59636e; }
+.bg { fill: #ffffff; stroke: #d0d7de; }
+.box { fill: #f6f8fa; stroke: #8c959f; }
+.run { fill: #dafbe1; stroke: #1a7f37; }
+.wait { fill: #fff8c5; stroke: #9a6700; }
+.err { fill: #fff1e5; stroke: #bc4c00; }
+.idle { fill: #ddf4ff; stroke: #0969da; }
+.final { stroke-width: 2.5; }
+.dash { stroke-dasharray: 5 4; }
+.group { fill: none; stroke: #8c959f; stroke-dasharray: 5 4; }
+.link { stroke: #59636e; stroke-width: 1.5; fill: none; }
+.head { fill: #59636e; }
+.dot { fill: #59636e; }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc; }
+  .muted { fill: #9198a1; }
+  .bg { fill: #0d1117; stroke: #3d444d; }
+  .box { fill: #151b23; stroke: #656c76; }
+  .run { fill: #10261a; stroke: #3fb950; }
+  .wait { fill: #2a2312; stroke: #d29922; }
+  .err { fill: #2b1a0f; stroke: #f0883e; }
+  .idle { fill: #0c2135; stroke: #4493f8; }
+  .group { stroke: #656c76; }
+  .link { stroke: #9198a1; }
+  .head, .dot { fill: #9198a1; }
+}
+</style>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker></defs>
+<rect x="0.5" y="0.5" width="689" height="433" rx="12" class="bg"/>
+<circle cx="190" cy="42" r="5" class="dot"/>
+<polyline points="195,42 268,42" class="link" marker-end="url(#head)"/>
+<text x="232" y="34" class="small muted" text-anchor="middle">apply</text>
+<rect x="270" y="20" width="150" height="44" rx="7" class="idle"/>
+<text x="345.0" y="47.0" class="mono title" text-anchor="middle">applying</text>
+<rect x="40" y="120" width="620" height="228" rx="10" class="group"/>
+<text x="52" y="340" class="small muted" text-anchor="start">held until a confirmed write</text>
+<rect x="60" y="150" width="150" height="44" rx="7" class="run"/>
+<text x="135.0" y="177.0" class="mono title" text-anchor="middle">applied</text>
+<rect x="60" y="270" width="150" height="44" rx="7" class="wait"/>
+<text x="135.0" y="297.0" class="mono title" text-anchor="middle">drifted</text>
+<rect x="270" y="150" width="150" height="44" rx="7" class="box"/>
+<text x="345.0" y="177.0" class="mono title" text-anchor="middle">paused</text>
+<rect x="270" y="270" width="150" height="44" rx="7" class="err"/>
+<text x="345.0" y="297.0" class="mono title" text-anchor="middle">detached</text>
+<rect x="480" y="150" width="150" height="44" rx="7" class="err"/>
+<text x="555.0" y="177.0" class="mono title" text-anchor="middle">failed</text>
+<rect x="270" y="374" width="150" height="44" rx="7" class="box"/>
+<text x="345.0" y="401.0" class="mono title" text-anchor="middle">deleting</text>
+<polyline points="300,64 300,100 135,100 135,148" class="link" marker-end="url(#head)"/>
+<text x="200" y="94" class="small muted" text-anchor="middle">done</text>
+<polyline points="345,64 345,148" class="link" marker-end="url(#head)"/>
+<text x="339" y="88" class="small muted" text-anchor="end">paused</text>
+<polyline points="390,64 390,100 555,100 555,148" class="link" marker-end="url(#head)"/>
+<text x="480" y="94" class="small muted" text-anchor="middle">step failed</text>
+<polyline points="115,194 115,268" class="link" marker-end="url(#head)"/>
+<text x="109" y="236" class="small muted" text-anchor="end">drift</text>
+<polyline points="155,268 155,196" class="link" marker-end="url(#head)"/>
+<text x="161" y="236" class="small muted" text-anchor="start">no drift</text>
+<polyline points="212,292 268,292" class="link" marker-end="url(#head)"/>
+<polyline points="210,186 268,278" class="link" marker-end="url(#head)"/>
+<text x="240" y="310" class="small muted" text-anchor="middle">takeover</text>
+<polyline points="345,196 345,268" class="link" marker-end="url(#head)"/>
+<text x="351" y="236" class="small muted" text-anchor="start">outside start</text>
+<polyline points="640,120 640,42 422,42" class="link" marker-end="url(#head)"/>
+<text x="530" y="34" class="small muted" text-anchor="middle">confirmed apply, resume or pause</text>
+<polyline points="560,348 560,396 422,396" class="link" marker-end="url(#head)"/>
+<text x="568" y="380" class="small muted" text-anchor="start">confirmed delete</text>
+<polyline points="268,396 200,396" class="link" marker-end="url(#head)"/>
+<circle cx="194" cy="396" r="5" class="dot"/>
+<text x="186" y="400" class="small muted" text-anchor="end">removed</text>
+</svg>

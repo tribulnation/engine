@@ -1,0 +1,6 @@
+# Only for `tn engine graph`: the synthetic processes of the dashboard's `?mock=1` fixture.
+[engine]
+processes = [
+  "fixture/procs.py:DepthListener,VenueStatus,Account,Orders,Allocator,MarketMaker,Twap,Grid",
+  "tribulnation.strategies.spread_watch:SpreadWatch",
+]

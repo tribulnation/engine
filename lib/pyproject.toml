@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tribulnation-engine"
+version = "0.14.0"
+authors = [
+  {name="Marcel Claramunt", email="marcel@tribulnation.com"}
+]
+description = "Trading engine — task manager, process runtime, and SDK gateway integration"
+dependencies = [
+  "lazy-loader",
+  "tribulnation-sdk[dydx,gateway,hyperliquid]>=4.3.0,<5",
+  "tribulnation-catalogue>=0.5.0,<1",
+  "tribulnation-cli>=0.1.0,<1",
+  "tribulnation-dydx>=0.21.0",
+  "tribulnation-hyperliquid>=0.20.0",
+  "typer",
+  "aiohttp",
+  "aiofiles",
+  "fastapi",
+  "aiosqlite",
+  "httpx",
+  "pydantic>=2.7",
+  "python-dotenv",
+  "uvicorn",
+]
+requires-python = ">=3.12"
+readme = {file="README.md", content-type="text/markdown"}
+license = "MIT"
+
+[tool.setuptools.package-data]
+"tribulnation.engine" = ["ui/**/*"]
+
+[project.urls]
+repo = "https://github.com/tribulnation/engine.git"
+
+[project.entry-points."tribulnation.commands"]
+engine = "tribulnation.engine.cli:app"
+
+[project.optional-dependencies]
+test = [
+  "pytest",
+  "pytest-asyncio",
+  "pytest-xdist",
+  "pyyaml",
+]
+uvloop = [
+  "uvloop>=0.19; sys_platform != 'win32'",
+]
+# The built-in strategies (`strategies/`); that package pins this one back, so widen both ranges together.
+strategies = [
+  "tribulnation-strategies>=0.1.0,<0.2",
+]

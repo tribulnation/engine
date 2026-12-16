@@ -1,0 +1,344 @@
+// Pure helpers for the Metrics page: formatting by unit, bands, headline values, sections,
+// filters, live appends and sparkline paths. No stores, no requests.
+
+import type {
+  BandOn, BandState, Bands, Buckets, DiagramDecl, HistoryPoint, MetricDecl, SeriesSummary, Template, Unit,
+  WindowRow,
+} from './metrics'
+
+/** A number split for display: the figure and its unit suffix. */
+export type Parts = { n: string, u: string }
+
+/** Three significant digits without trailing zeros: 4.2, 23, 410, 12345. */
+function fixed(v: number): string {
+  const a = Math.abs(v)
+  if (a === 0) return '0'
+  if (a >= 1000) return v.toFixed(0)
+  return String(Number(v.toPrecision(3)))
+}
+
+function scaled(v: number, steps: [number, string][]): Parts {
+  const a = Math.abs(v)
+  if (a === 0) return { n: '0', u: '' }
+  for (const [f, u] of steps) if (a >= f) return { n: fixed(v / f), u }
+  const [f, u] = steps[steps.length - 1]
+  return { n: fixed(v / f), u }
+}
+
+/** `v` in `unit`, split into figure and suffix; `quote` names the currency of a `quote` amount. */
+export function fmtParts(v: number | null | undefined, unit: Unit, quote?: string | null): Parts {
+  if (v === null || v === undefined || !Number.isFinite(v)) return { n: '—', u: '' }
+  switch (unit) {
+    case 's': return scaled(v, [[1, 's'], [1e-3, 'ms'], [1e-6, 'µs']])
+    case 'bytes': return scaled(v, [[2 ** 30, 'GB'], [2 ** 20, 'MB'], [2 ** 10, 'kB'], [1, 'B']])
+    case 'quote': {
+      // `1.2k USDT`: the scale stays with the figure, the currency is the unit.
+      const p = scaled(v, [[1e6, 'M'], [1e3, 'k'], [1, '']])
+      return { n: p.n.replace('-', '−') + p.u, u: quote === undefined ? '' : quote || 'quote?' }
+    }
+    case 'ratio': return { n: fixed(v * 100), u: '%' }
+    case 'bps': return { n: fixed(v), u: 'bps' }
+    case 'bool': return { n: v >= 0.5 ? 'yes' : 'no', u: '' }
+    default: return { n: fixed(v), u: '' }
+  }
+}
+
+/** `v` in `unit` as one string. */
+export function fmtValue(v: number | null | undefined, unit: Unit, quote?: string | null): string {
+  const p = fmtParts(v, unit, quote)
+  return p.u ? `${p.n} ${p.u}` : p.n
+}
+
+export type Period = 's' | 'min' | 'h'
+const PERIOD: Record<Period, number> = { s: 1, min: 60, h: 3600 }
+
+/** The most readable period for a per-second rate; pass the largest of a group so they read alike. */
+export function periodOf(perSec: number): Period {
+  const a = Math.abs(perSec)
+  return a >= 1 ? 's' : a * 60 >= 1 || a === 0 ? 'min' : 'h'
+}
+
+/** A per-second rate in `period`, or the most readable one: `/s`, `/min` or `/h`. */
+export function fmtRate(perSec: number | null | undefined, unit: Unit = 'count', period?: Period, quote?: string | null): Parts {
+  if (perSec === null || perSec === undefined || !Number.isFinite(perSec)) return { n: '—', u: '' }
+  const p0: Period = period ?? periodOf(perSec)
+  const [f, per] = [PERIOD[p0], `/${p0}`]
+  const p = unit === 'count' ? { n: fixed(perSec * f), u: '' } : fmtParts(perSec * f, unit, quote)
+  return { n: p.n, u: (p.u ? p.u : '') + per }
+}
+
+/** The stat a card leads with: the banded one, else rate, the mean of a bool gauge (share of time), last or a quantile by kind. */
+export function headline(d: Pick<MetricDecl, 'kind' | 'unit' | 'bands'>): BandOn {
+  if (d.bands) return d.bands.on
+  if (d.kind === 'counter') return 'rate'
+  if (d.kind === 'gauge') return d.unit === 'bool' ? 'mean' : 'last'
+  return 'p99'
+}
+
+/** How a headline reads in a label: `p99`, `rate`, … (`last` and `mean` read as nothing). */
+export function statLabel(on: BandOn): string {
+  return on === 'last' ? '' : on === 'mean' ? 'avg' : on === 'rate' ? '' : on
+}
+
+/** Format a headline value: counters as rates, a bool gauge's mean as a share, the rest in their unit. */
+export function fmtStat(v: number | null | undefined, d: Pick<MetricDecl, 'kind' | 'unit' | 'bands'>, period?: Period, quote?: string | null): Parts {
+  const on = headline(d)
+  if (on === 'rate') return fmtRate(v, d.unit, period, quote)
+  if (on === 'mean' && d.unit === 'bool') return fmtParts(v, 'ratio')
+  return fmtParts(v, d.unit, quote)
+}
+
+const P = { n: 1, mean: 2, min: 3, max: 4, last: 5, p50: 6, p90: 7, p99: 8 } as const
+
+/** One stat of a history point; `rate` is per second over a window of `step` seconds. */
+export function pointValue(p: HistoryPoint, on: BandOn, step: number): number | null {
+  if (on === 'rate') return p[2] === null ? null : (p[1] * p[2]) / step
+  return p[P[on]]
+}
+
+/** The band a value falls in, or null without bands, thresholds (per instance) or a value. */
+export function bandOf(v: number | null | undefined, b: Bands | null | undefined): BandState | null {
+  if (!b || (b.warn === null && b.bad === null) || v === null || v === undefined || !Number.isFinite(v)) return null
+  const x = b.abs ? Math.abs(v) : v
+  const worse = (t: number | null) => t !== null && (b.worse === 'higher' ? x >= t : x <= t)
+  return worse(b.bad) ? 'bad' : worse(b.warn) ? 'warn' : 'ok'
+}
+
+/** Bands with a known `bad` (a definition's per-instance ones are null until a series resolves them).
+ *  A bad-only band (no warn zone) gets `warn = bad` and `noWarn`, so drawings show no warn zone. */
+export type ResolvedBands = Bands & { warn: number, bad: number, noWarn: boolean }
+
+export function resolvedBands(b: Bands | null | undefined): ResolvedBands | null {
+  if (!b || b.bad === null) return null
+  return { ...b, bad: b.bad, warn: b.warn ?? b.bad, noWarn: b.warn === null }
+}
+
+/** The thresholds a drawing marks: warn (unless bad-only), then bad. */
+export function thresholds(b: ResolvedBands): [number, 'warn' | 'bad'][] {
+  return b.noWarn ? [[b.bad, 'bad']] : [[b.warn, 'warn'], [b.bad, 'bad']]
+}
+
+/** A moving average over `n` points (gaps skipped), to calm spiky counter sparklines. */
+export function smooth(values: (number | null)[], n: number): (number | null)[] {
+  if (n <= 1) return values
+  return values.map((v, i) => {
+    if (v === null) return null
+    const win = values.slice(Math.max(0, i - n + 1), i + 1).filter((x): x is number => x !== null)
+    return win.reduce((a, b) => a + b, 0) / win.length
+  })
+}
+
+/** Required bindings per engine template. */
+export const TEMPLATES: Record<Template, string[]> = {
+  distance: ['a', 'b'],
+  ratio: ['part', 'whole', 'window'],
+  latency: ['start', 'end'],
+  histogram: [],
+  rate: ['event', 'window'],
+  level: [],
+}
+
+/** The diagram to draw: the declared one if the template is known, else one by kind; null means text only. */
+export function diagramOf(d: Pick<MetricDecl, 'kind' | 'bands'> & { explain: { diagram?: DiagramDecl | null } | null }): DiagramDecl | null {
+  const decl = d.explain?.diagram
+  if (decl) return decl.template in TEMPLATES ? decl : null
+  if (d.kind === 'histogram') return { template: 'histogram', bindings: {} }
+  if (d.kind === 'counter') return { template: 'rate', bindings: { event: 'event', window: '1 min' } }
+  if (d.bands) return { template: 'level', bindings: {} }
+  return null
+}
+
+/** The task key (`process/id`) of a series, or null for process scope. */
+export function taskOf(s: Pick<SeriesSummary, 'task'>): string | null {
+  return s.task
+}
+
+/** A stable key per series label set. */
+export function seriesKey(s: Pick<SeriesSummary, 'metric' | 'host' | 'task' | 'account' | 'venue' | 'market' | 'extra'>): string {
+  return [s.metric, s.host, s.task ?? '', s.account ?? '', s.venue ?? '', s.market ?? '', s.extra ?? ''].join('|')
+}
+
+/** A series' definition by id, and whether it is a plug-in. */
+export type DeclLookup = (s: Pick<SeriesSummary, 'metric'>) => { decl: MetricDecl, plugin: boolean } | null
+
+export function declLookup(defs: MetricDecl[]): DeclLookup {
+  const byId = new Map(defs.map(d => [d.id, d]))
+  return s => {
+    const d = byId.get(s.metric)
+    return d ? { decl: d, plugin: d.group === 'plugin' } : null
+  }
+}
+
+export type Section = 'engine' | 'tasks' | 'venues' | 'strategy'
+
+/** The page section of a definition: std joins venues & accounts, plug-ins go to strategy. */
+export function sectionOf(d: Pick<MetricDecl, 'group'>): Section {
+  return d.group === 'plugin' ? 'strategy' : d.group === 'std' ? 'venues' : d.group
+}
+
+export type Filters = { task: string, account: string, market: string }
+export const NO_FILTERS: Filters = { task: '', account: '', market: '' }
+
+/** Series matching the filters; a filter never hides series that lack its label (process scope). */
+export function filterSeries(series: SeriesSummary[], f: Filters): SeriesSummary[] {
+  return series.filter(s => {
+    if (f.task && s.task && s.task !== f.task) return false
+    if (f.account && s.account && s.account !== f.account) return false
+    if (f.market && s.market && s.market !== f.market) return false
+    return true
+  })
+}
+
+/** Distinct tasks, accounts and markets for the filter menus. */
+export function filterOptions(series: SeriesSummary[]): { task: string[], account: string[], market: string[] } {
+  const t = new Set<string>(), a = new Set<string>(), m = new Set<string>()
+  for (const s of series) {
+    if (s.task) t.add(s.task)
+    if (s.account) a.add(s.account)
+    if (s.market) m.add(s.market)
+  }
+  const sort = (x: Set<string>) => [...x].sort()
+  return { task: sort(t), account: sort(a), market: sort(m) }
+}
+
+/** Band counts and the worst series first (bad, then warn). */
+export function bandSummary(series: SeriesSummary[]): { bad: number, warn: number, worst: SeriesSummary[] } {
+  const rank = (s: SeriesSummary) => (s.band === 'bad' ? 2 : s.band === 'warn' ? 1 : 0)
+  const flagged = series.filter(s => rank(s) > 0).sort((x, y) => rank(y) - rank(x))
+  return { bad: flagged.filter(s => s.band === 'bad').length, warn: flagged.filter(s => s.band === 'warn').length, worst: flagged }
+}
+
+/**
+ * Merge live windows into fetched history: a window replaces the point with its timestamp
+ * (the open window grows), newer ones append, and points before `from` drop. `closedOnly`
+ * skips open windows (a counter's partial window would dip).
+ */
+export function appendWindows(points: HistoryPoint[], rows: WindowRow[], series: number, from: number, closedOnly = false): HistoryPoint[] {
+  const row = rows.find(r => r.id === series)
+  const mine = row ? [row.closed, closedOnly ? null : row.open].filter((p): p is HistoryPoint => !!p) : []
+  if (!mine.length) return points
+  const byTs = new Map<number, HistoryPoint>()
+  for (const p of points) if (p[0] >= from) byTs.set(p[0], p)
+  for (const p of mine) if (p[0] >= from) byTs.set(p[0], p)
+  return [...byTs.values()].sort((a, b) => a[0] - b[0])
+}
+
+/** The `q` quantile of merged buckets (upper bound of the bucket holding the rank), or null when empty. */
+export function bucketQuantile(b: Buckets, q: number): number | null {
+  const total = b.counts.reduce((x, y) => x + y, 0)
+  if (!total) return null
+  const rank = Math.max(Math.ceil(q * total), 1)
+  let seen = 0
+  for (let i = 0; i < b.counts.length; i++) {
+    seen += b.counts[i]
+    if (seen >= rank) return b.bounds[Math.min(i, b.bounds.length - 1)]
+  }
+  return b.bounds[b.bounds.length - 1]
+}
+
+/** The buckets between the first and last non-empty slot, as `[lo, hi, count]`. */
+export function bucketBars(b: Buckets): [number, number, number][] {
+  const first = b.counts.findIndex(c => c > 0)
+  if (first < 0) return []
+  let last = b.counts.length - 1
+  while (b.counts[last] === 0) last--
+  const out: [number, number, number][] = []
+  for (let i = first; i <= last; i++) {
+    const hi = b.bounds[Math.min(i, b.bounds.length - 1)]
+    const lo = i === 0 ? hi - (b.bounds[1] - b.bounds[0]) : b.bounds[i - 1]
+    out.push([lo, i >= b.bounds.length ? hi + (hi - lo) : hi, b.counts[i]])
+  }
+  return out
+}
+
+/** An SVG path through `values` in a `w`×`h` box; gaps (null) break the line. Null when nothing to draw. */
+export function sparkPath(values: (number | null)[], w: number, h: number, pad = 1.5): string | null {
+  const nums = values.filter((v): v is number => v !== null && Number.isFinite(v))
+  if (!nums.length) return null
+  let lo = Math.min(...nums), hi = Math.max(...nums)
+  if (hi === lo) { lo -= 1; hi += 1 }
+  const dx = values.length > 1 ? w / (values.length - 1) : 0
+  const y = (v: number) => pad + (h - 2 * pad) * (1 - (v - lo) / (hi - lo))
+  let d = '', pen = false
+  values.forEach((v, i) => {
+    if (v === null || !Number.isFinite(v)) { pen = false; return }
+    d += `${pen ? 'L' : 'M'}${(i * dx).toFixed(1)} ${y(v).toFixed(1)}`
+    pen = true
+  })
+  return d
+}
+
+export type Range = 'live' | '1h' | '24h' | '7d' | '30d'
+export const RANGES: { id: Range, label: string, secs: number }[] = [
+  { id: 'live', label: 'Live', secs: 900 },
+  { id: '1h', label: '1h', secs: 3600 },
+  { id: '24h', label: '24h', secs: 86400 },
+  { id: '7d', label: '7d', secs: 7 * 86400 },
+  { id: '30d', label: '30d', secs: 30 * 86400 },
+]
+
+/** The `[from, to]` of a range ending at `now` (epoch seconds). */
+export function rangeBounds(r: Range, now: number): [number, number] {
+  const secs = RANGES.find(x => x.id === r)?.secs ?? 900
+  return [now - secs, now]
+}
+
+/** Whether live windows extend a chart of this range (10 s windows only make sense at fine tiers). */
+export function appendsLive(r: Range): boolean {
+  return r === 'live' || r === '1h'
+}
+
+/** The engine's fixed bucket bounds for seconds: 50 µs to about 80 s, 25% apart (diagnostics.py). */
+export const LOG_BOUNDS = Array.from({ length: 64 }, (_, i) => 50e-6 * 1.25 ** i)
+
+/** The error function (Abramowitz-Stegun 7.1.26, |error| < 1.5e-7). */
+export function erf(x: number): number {
+  const t = 1 / (1 + 0.3275911 * Math.abs(x))
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x)
+  return x >= 0 ? y : -y
+}
+
+/** Illustrative buckets around a typical value, for a histogram diagram without data. */
+export function synthBuckets(example: number, unit: Unit, range?: [number, number] | null): Buckets {
+  const log = unit === 's'
+  const [lo, hi] = range ?? [Math.min(0, example * 2), Math.max(1, Math.abs(example) * 3)]
+  const bounds = log ? LOG_BOUNDS : Array.from({ length: 41 }, (_, i) => lo + ((hi - lo) * i) / 40)
+  const sigma = log ? 0.6 : Math.max(Math.abs(example) * 0.6, (hi - lo) / 20)
+  const cdf = (x: number) => 0.5 * (1 + erf((log ? (x > 0 ? (Math.log(x) - Math.log(Math.max(example, 1e-6))) / sigma : -9) : (x - example) / sigma) / Math.SQRT2))
+  let prev = 0
+  const counts = bounds.map(b => { const p = cdf(b); const c = Math.round((p - prev) * 1000); prev = p; return c })
+  counts.push(Math.round((1 - prev) * 1000))
+  return { bounds, counts }
+}
+
+/** Seconds in a window binding such as `10 s`, `15 min` or `1 h`; null for anything else (e.g. `now`). */
+export function windowSecs(w: string): number | null {
+  const m = w.trim().match(/^(\d+(?:\.\d+)?)\s*(s|sec|min|m|h|d)$/)
+  if (!m) return null
+  const n = Number(m[1])
+  return n * ({ s: 1, sec: 1, min: 60, m: 60, h: 3600, d: 86400 } as Record<string, number>)[m[2]]
+}
+
+/** What a diagram template is fed: the live value (or the example), the declaration and its bindings. */
+export type DiagramInput = {
+  value: number
+  /** False when `value` is the declared example */
+  live: boolean
+  decl: Pick<MetricDecl, 'kind' | 'unit' | 'bands' | 'range'>
+  bindings: Record<string, string>
+  quantiles: { p50: number, p90: number, p99: number } | null
+  buckets: Buckets | null
+}
+
+/** A chart's fixed x range when its data can't set one: with at most one x value uPlot picks a
+ *  degenerate (multi-year) time scale, so the requested range is pinned instead. */
+export function pinnedX(xs: number, from?: number, to?: number): [number, number] | null {
+  if (xs > 1 || from === undefined || to === undefined || !(to > from)) return null
+  return [from, to]
+}
+
+/** `≤ ` / `≥ ` for a linear histogram's quantile at or past its range edge (the under/over slot), else ''. */
+export function edgeMark(v: number | null | undefined, range: [number, number] | null | undefined): string {
+  if (v === null || v === undefined || !range) return ''
+  return v <= range[0] ? '≤ ' : v >= range[1] ? '≥ ' : ''
+}

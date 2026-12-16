@@ -1,0 +1,271 @@
+"""Metrics storage: windows, tiers, rollup, prune, max_series and the sink."""
+
+import pytest
+import pytest_asyncio
+
+from tribulnation.engine.config import DaemonConfig
+from tribulnation.engine.manager.metrics_sink import MetricsSink
+from tribulnation.engine.manager.metrics_store import MetricsStore, metrics_path
+from tribulnation.engine.metrics import Counter, Gauge, Histogram, registry
+
+C = Counter('count', name='s.c')
+G = Gauge('quote', name='s.g')
+H = Histogram('s', name='s.h')
+DEFS = {m.name: m.definition() for m in (C, G, H)}
+
+T0 = 1_699_999_200.0  # a multiple of 10, 60 and 3600
+
+
+class Clock:
+  def __init__(self):
+    self.now = T0
+
+  def __call__(self) -> float:
+    return self.now
+
+
+def frame(*emits) -> list:
+  registry.reset()
+  registry.take()
+  for fn in emits:
+    fn()
+  return registry.take()
+
+
+@pytest_asyncio.fixture
+async def sink(tmp_path):
+  clock = Clock()
+  store = MetricsStore(tmp_path / 'm.db', DaemonConfig.MetricsConfig(max_series=5))
+  s = MetricsSink(store, resolve=DEFS.get, clock=clock)
+  await s.open()
+  s.worker.cancel()  # driven by hand
+  yield s, clock
+  await s.close()
+
+
+def test_metrics_path():
+  assert metrics_path('/x/engine.db') == '/x/engine.metrics.db'
+  assert metrics_path('sim.db') == 'sim.metrics.db'
+  assert metrics_path(':memory:') == ':memory:'
+
+
+@pytest.mark.asyncio
+async def test_windows_close_rollup_and_prune(sink):
+  s, clock = sink
+  for i in range(60):  # 2 minutes of 2 s frames
+    ts = T0 + 2 * (i + 1)
+    clock.now = ts
+    await s.ingest(
+      'manager',
+      ts,
+      frame(
+        lambda: C.of('p/a').inc(),
+        lambda: G.of('p/a').set(i),
+        lambda: H.of('p/a').observe(0.01),
+      ),
+    )
+    await s.close_due(ts)
+    await s.roll(ts)
+  clock.now = T0 + 200
+  await s.close_due(clock.now)
+  await s.roll(clock.now)
+  ids = {key[1]: sid for key, sid in s.store.ids.items()}
+  tens = await s.store.points(10, T0, T0 + 200, [ids['s.c']])
+  assert [ts for _, ts, _ in tens][:3] == [T0, T0 + 10, T0 + 20]
+  assert sum(w.sum for *_, w in tens) == 60
+  minutes = await s.store.points(60, T0, T0 + 200, [ids['s.c']])
+  assert [(ts, w.sum) for _, ts, w in minutes][:2] == [(T0, 30.0), (T0 + 60, 30.0)]
+  gauge = await s.store.points(60, T0, T0 + 60, [ids['s.g']])
+  w = gauge[0][2]
+  assert (w.min, w.max) == (0, 29) and w.last == 29
+  hist = await s.store.points(60, T0, T0 + 60, [ids['s.h']])
+  assert sum(hist[0][2].buckets.values()) == hist[0][2].n == 30
+  live = s.live[ids['s.c']]
+  assert live.spark and live.closed is not None
+  # idempotent re-roll
+  await s.store.reroll(T0 + 120)
+  again = await s.store.points(60, T0, T0 + 200, [ids['s.c']])
+  assert [(ts, w.sum) for _, ts, w in again][:2] == [(T0, 30.0), (T0 + 60, 30.0)]
+  # prune past each tier's keep
+  assert await s.store.prune(T0 + 3600 + 300) == []  # 1 min points remain
+  assert await s.store.points(10, T0, T0 + 200) == []
+  assert await s.store.points(60, T0, T0 + 200) != []
+  # series without any point left are deleted, so max_series counts only those with data
+  gone = await s.store.prune(T0 + 31 * 86400)
+  assert sorted(gone) == sorted(ids.values())
+  assert s.store.ids == {} and s.store.keys == {}
+
+
+@pytest.mark.asyncio
+async def test_series_pruned_frees_max_series(sink):
+  s, clock = sink
+  await s.ingest('manager', T0 + 2, frame(*[lambda i=i: G.of(f'p/{i}').set(1) for i in range(5)]))
+  clock.now = T0 + 31 * 86400
+  await s.close_due(clock.now)
+  await s.prune(clock.now)
+  assert s.store.ids == {} and s.live == {}
+  await s.ingest('manager', clock.now, frame(lambda: G.of('p/new').set(1)))
+  assert len(s.store.ids) == 1 and s.dropped == 0
+
+
+@pytest.mark.asyncio
+async def test_reroll_after_downtime_rolls_the_minutes_before_shutdown(tmp_path):
+  clock = Clock()
+  s = MetricsSink(MetricsStore(tmp_path / 'm.db'), resolve=DEFS.get, clock=clock)
+  await s.open()
+  s.worker.cancel()
+  for i in range(45):  # 90 s of data, then shutdown at T0 + 90 without a roll
+    ts = T0 + 2 * (i + 1)
+    await s.ingest('manager', ts, frame(lambda: C.of('p/a').inc()))
+  await s.close_due(float('inf'))
+  await s.store.close()
+  # restart 10 minutes later
+  clock.now = T0 + 690
+  again = MetricsSink(MetricsStore(tmp_path / 'm.db'), resolve=DEFS.get, clock=clock)
+  await again.open()
+  try:
+    minutes = await again.store.points(60, T0, T0 + 700)
+    assert [(ts, w.sum) for _, ts, w in minutes] == [(T0, 30.0), (T0 + 60, 15.0)]
+    hours = await again.store.points(3600, T0, T0 + 700)
+    assert [w.sum for *_, w in hours] == [45.0]
+  finally:
+    await again.close()
+
+
+@pytest.mark.asyncio
+async def test_close_rolls_the_current_buckets(tmp_path):
+  clock = Clock()
+  s = MetricsSink(MetricsStore(tmp_path / 'm.db'), resolve=DEFS.get, clock=clock)
+  await s.open()
+  s.worker.cancel()
+  clock.now = T0 + 20
+  await s.ingest('manager', T0 + 20, frame(lambda: C.of('p/a').inc()))
+  path = s.store.path
+  await s.close()
+  store = MetricsStore(path)
+  await store.open()
+  try:
+    assert [w.sum for *_, w in await store.points(60, T0, T0 + 60)] == [1.0]
+  finally:
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_bounds_follow_each_series_range(sink):
+  s, clock = sink
+  old = Histogram('ratio', range=(0, 1), name='s.r')
+  new = Histogram('ratio', range=(0, 10), name='s.r')
+  s.resolve = lambda metric: new.definition() if metric == 's.r' else None
+  await s.ingest('manager', T0 + 2, frame(lambda: old.of('p/a').observe(0.5), lambda: new.of('p/b').observe(5)))
+  by_hash = {key[2]: key for key in s.store.ids}
+  assert by_hash[old.def_hash][8] == '0.0,1.0'  # the range is part of the series key
+  assert s.bounds(by_hash[old.def_hash]) == list(old.bounds)  # never the new def's bounds
+  assert s.bounds(by_hash[new.def_hash]) == list(new.bounds)
+  assert (await s.store.load_defs()).keys() == {('s.r', new.def_hash)}
+
+
+@pytest.mark.asyncio
+async def test_max_series_refuses_into_dropped(sink):
+  s, clock = sink
+  rows = frame(*[lambda i=i: G.of(f'p/{i}').set(1) for i in range(8)])
+  await s.ingest('manager', T0 + 2, rows)
+  assert len(s.store.ids) == 5
+  assert s.dropped == 3
+
+
+@pytest.mark.asyncio
+async def test_defs_are_stored_and_reload(tmp_path):
+  store = MetricsStore(tmp_path / 'm.db')
+  s = MetricsSink(store, resolve=DEFS.get, clock=Clock())
+  await s.open()
+  await s.ingest('manager', T0 + 2, frame(lambda: H.of('p/a').observe(0.1)))
+  await s.close_due(T0 + 30)
+  await s.close()
+  again = MetricsSink(MetricsStore(tmp_path / 'm.db'), clock=lambda: T0 + 60)
+  await again.open()
+  try:
+    assert again.defs['s.h']['kind'] == 'histogram'
+    assert len(again.live) == 1  # reloaded the last 15 minutes
+  finally:
+    await again.close()
+
+
+@pytest.mark.asyncio
+async def test_receive_drops_when_queue_full(tmp_path):
+  s = MetricsSink(MetricsStore(tmp_path / 'm.db'))
+  s.queue = __import__('asyncio').Queue(1)
+  s.receive('manager', T0, [()])
+  s.receive('manager', T0, [(), ()])
+  assert s.dropped == 2
+
+
+@pytest.mark.asyncio
+async def test_summary_counts_only_the_last_minute(sink):
+  from tribulnation.engine.manager.metrics_view import summary
+
+  s, clock = sink
+  await s.ingest('manager', T0 + 2, frame(lambda: C.of('p/a').inc(), lambda: H.of('p/a').observe(0.1)))
+  await s.close_due(T0 + 20)
+  counter, hist = (s.live[s.store.ids[k]] for k in sorted(s.store.ids, key=lambda k: k[1]) if k[1] in ('s.c', 's.h'))
+  assert summary(s, counter, T0 + 30)['value'] == pytest.approx(1 / 60)
+  assert summary(s, hist, T0 + 30)['p99'] is not None
+  later = T0 + 300  # quiet since: the rate drops to 0, the histogram falls back to the 15 min span
+  assert summary(s, counter, later)['value'] == 0.0
+  quiet = summary(s, hist, later)
+  assert quiet['p99'] is not None and quiet['window'] == 15 * 60 and quiet['n'] == 1
+  gone = summary(s, hist, T0 + 20 * 60)
+  assert gone['value'] is None and gone['p99'] is None
+  assert summary(s, counter, T0 + 20 * 60)['stale'] is True
+  assert summary(s, counter, T0 + 20 * 60, alive=True)['stale'] is False  # its task runs: 0, not stale
+
+
+@pytest.mark.asyncio
+async def test_series_metadata_bands_staleness_and_cap(sink):
+  """Per-series bands and every from the row, stale after 3 x every since set_at, capped per window."""
+  from tribulnation.engine.manager.metrics_view import summary
+  from tribulnation.engine.metrics import Bands, ManualClock, param
+
+  s, clock = sink
+  polled = Gauge(
+    'ratio',
+    name='s.p',
+    labels=('market',),
+    every=param('every', 1),
+    cap=1,
+    bands=Bands(on='last', warn=param('warn', 0.5), bad=param('bad', 0.8)),
+  )
+  s.resolve = lambda metric: polled.definition() if metric == 's.p' else None
+  registry.clock = ManualClock(now_wall=T0)
+  try:
+    params = type('P', (), {'every': 2.0, 'warn': 0.1, 'bad': 0.2})()
+    handle = polled.handle('p/a', polled.resolve(params))
+    registry.reset()
+    registry.take()
+    handle.set(0.15, market='m')
+    handle.set(0.3, market='other')  # past the cap of 1: dropped, the series flagged
+    await s.ingest('manager', T0 + 2, registry.take())
+  finally:
+    registry.clock = __import__('tribulnation.engine.metrics', fromlist=['x']).SystemClock()
+  [live] = [v for v in s.live.values() if v.key[1] == 's.p']
+  assert live.meta == {'every': 2.0, 'warn': 0.1, 'bad': 0.2, 'set_at': T0}
+  now = T0 + 3
+  got = summary(s, live, now)
+  assert (got['value'], got['band'], got['flag']) == (0.15, 'warn', 'capped')
+  got = summary(s, live, T0 + 7)  # set 7 s ago, every 2 s
+  assert got['flag'] == 'stale' and got['stale'] and got['value'] == 0.15
+  await s.close_due(T0 + 60)
+  assert s.store.meta[live.id]['warn'] == 0.1
+
+
+@pytest.mark.asyncio
+async def test_quantiles_past_the_range_are_clipped(sink):
+  """Rule 2.4: a quantile in the over or under slot reads as the range edge, flagged for "≥ hi" / "≤ lo"."""
+  from tribulnation.engine.manager.metrics_view import summary
+
+  s, clock = sink
+  edge = Histogram('bps', name='s.e', range=(-20, 40))
+  s.resolve = lambda metric: edge.definition() if metric == 's.e' else None
+  await s.ingest('manager', T0 + 2, frame(*[lambda: edge.of('p/a').observe(90)] * 9, lambda: edge.of('p/a').observe(-50)))
+  [live] = [v for v in s.live.values() if v.key[1] == 's.e']
+  got = summary(s, live, T0 + 3)
+  assert got['p99'] == 40 and got['clip'] == {'p99': 'over'}

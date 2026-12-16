@@ -1,0 +1,31 @@
+[engine]
+processes = ["mid:Mid", "quote:Quote"]
+
+[[tasks]]
+process = "quote"
+id      = "btc"
+args    = { market = "sim:perp:BTC" }
+
+[sim.assets.BTC]
+price  = "60000"
+script = [[40, "58000"]]
+
+[sim.assets.ETH]
+price = "3000"
+
+[sim.accounts.sim.markets.BTC]
+asset = "BTC"
+
+[sim.accounts.sim.markets.ETH]
+asset = "ETH"
+
+[[sim.faults]]
+kind   = "reject"
+method = "place_order"
+start  = 10
+count  = 2
+
+[[sim.faults]]
+kind     = "outage"
+start    = 20
+duration = 10

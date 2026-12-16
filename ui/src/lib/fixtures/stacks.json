@@ -1,0 +1,1390 @@
+{
+  "stacks": [
+    {
+      "spec": {
+        "name": "demo-alpha",
+        "tasks": [
+          {
+            "process": "book-feed",
+            "id": "alpha",
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            }
+          },
+          {
+            "process": "hedger",
+            "id": "alpha",
+            "params": {
+              "coin": "alpha",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            }
+          },
+          {
+            "process": "maker",
+            "id": "alpha",
+            "params": {
+              "coin": "alpha",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            }
+          }
+        ],
+        "kind": null,
+        "params": null,
+        "owner": "desk",
+        "labels": {
+          "coin": "alpha"
+        },
+        "description": "ALPHA: a maker and its hedger"
+      },
+      "status": "applied",
+      "reason": null,
+      "drift": [],
+      "live": [
+        {
+          "process": "book-feed",
+          "id": "alpha",
+          "params": {
+            "venue": "sim_a:perp",
+            "depth": 10
+          },
+          "status": "running",
+          "stack": "demo-alpha"
+        },
+        {
+          "process": "hedger",
+          "id": "alpha",
+          "params": {
+            "coin": "alpha",
+            "venue": "sim_a:perp",
+            "size": 0.1,
+            "max_position": 2.0
+          },
+          "status": "running",
+          "stack": "demo-alpha"
+        },
+        {
+          "process": "maker",
+          "id": "alpha",
+          "params": {
+            "coin": "alpha",
+            "venue": "sim_b:perp",
+            "spread_bps": 6.5,
+            "size": 0.1
+          },
+          "status": "running",
+          "stack": "demo-alpha"
+        }
+      ],
+      "updated_at": "2026-12-01T13:47:37.632960Z",
+      "applied_at": "2026-12-01T13:47:37.632945Z",
+      "applied_by": "ops"
+    },
+    {
+      "spec": {
+        "name": "demo-beta",
+        "tasks": [
+          {
+            "process": "book-feed",
+            "id": "beta",
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            }
+          },
+          {
+            "process": "orders",
+            "id": "beta",
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            }
+          }
+        ],
+        "kind": null,
+        "params": null,
+        "owner": "desk",
+        "labels": {
+          "coin": "beta"
+        },
+        "description": null
+      },
+      "status": "failed",
+      "reason": "create orders/beta: ended as error before running: TimeoutError: requirements did not hold within 2.0s: book-feed/beta is not ready",
+      "drift": [
+        {
+          "key": "orders/beta",
+          "kind": "failed",
+          "message": "orders/beta failed with no restart left: TimeoutError: requirements did not hold within 2.0s: book-feed/beta is not ready",
+          "diff": {}
+        }
+      ],
+      "live": [
+        {
+          "process": "book-feed",
+          "id": "beta",
+          "params": {
+            "venue": "sim_a:perp",
+            "depth": 10
+          },
+          "status": "running",
+          "stack": "demo-beta"
+        },
+        {
+          "process": "orders",
+          "id": "beta",
+          "params": {
+            "venue": "sim_a:perp",
+            "depth": 10
+          },
+          "status": "error",
+          "stack": "demo-beta"
+        }
+      ],
+      "updated_at": "2026-12-01T13:47:39.731883Z",
+      "applied_at": null,
+      "applied_by": null
+    },
+    {
+      "spec": {
+        "name": "demo-chi",
+        "tasks": [
+          {
+            "process": "book-feed",
+            "id": "chi",
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            }
+          },
+          {
+            "process": "hedger",
+            "id": "chi",
+            "params": {
+              "coin": "chi",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            }
+          },
+          {
+            "process": "maker",
+            "id": "chi",
+            "params": {
+              "coin": "chi",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            }
+          }
+        ],
+        "kind": null,
+        "params": null,
+        "owner": "desk",
+        "labels": {
+          "coin": "chi"
+        },
+        "description": "CHI: a maker and its hedger"
+      },
+      "status": "applied",
+      "reason": null,
+      "drift": [],
+      "live": [
+        {
+          "process": "book-feed",
+          "id": "chi",
+          "params": {
+            "venue": "sim_a:perp",
+            "depth": 10
+          },
+          "status": "running",
+          "stack": "demo-chi"
+        },
+        {
+          "process": "hedger",
+          "id": "chi",
+          "params": {
+            "coin": "chi",
+            "venue": "sim_a:perp",
+            "size": 0.1,
+            "max_position": 2.0
+          },
+          "status": "running",
+          "stack": "demo-chi"
+        },
+        {
+          "process": "maker",
+          "id": "chi",
+          "params": {
+            "coin": "chi",
+            "venue": "sim_b:perp",
+            "spread_bps": 6.5,
+            "size": 0.1
+          },
+          "status": "running",
+          "stack": "demo-chi"
+        }
+      ],
+      "updated_at": "2026-12-01T13:47:37.645132Z",
+      "applied_at": "2026-12-01T13:47:37.645124Z",
+      "applied_by": "ops"
+    },
+    {
+      "spec": {
+        "name": "demo-delta",
+        "tasks": [
+          {
+            "process": "book-feed",
+            "id": "delta",
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            }
+          },
+          {
+            "process": "hedger",
+            "id": "delta",
+            "params": {
+              "coin": "delta",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            }
+          },
+          {
+            "process": "maker",
+            "id": "delta",
+            "params": {
+              "coin": "delta",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            }
+          }
+        ],
+        "kind": null,
+        "params": null,
+        "owner": "desk",
+        "labels": {
+          "coin": "delta"
+        },
+        "description": "DELTA: a maker and its hedger"
+      },
+      "status": "paused",
+      "reason": "paused by ops",
+      "drift": [],
+      "live": [
+        {
+          "process": "book-feed",
+          "id": "delta",
+          "params": {
+            "venue": "sim_a:perp",
+            "depth": 10
+          },
+          "status": "stopped",
+          "stack": "demo-delta"
+        },
+        {
+          "process": "hedger",
+          "id": "delta",
+          "params": {
+            "coin": "delta",
+            "venue": "sim_a:perp",
+            "size": 0.1,
+            "max_position": 2.0
+          },
+          "status": "stopped",
+          "stack": "demo-delta"
+        },
+        {
+          "process": "maker",
+          "id": "delta",
+          "params": {
+            "coin": "delta",
+            "venue": "sim_b:perp",
+            "spread_bps": 6.5,
+            "size": 0.1
+          },
+          "status": "stopped",
+          "stack": "demo-delta"
+        }
+      ],
+      "updated_at": "2026-12-01T13:47:40.251329Z",
+      "applied_at": "2026-12-01T13:47:37.655417Z",
+      "applied_by": "ops"
+    },
+    {
+      "spec": {
+        "name": "demo-epsilon",
+        "tasks": [
+          {
+            "process": "book-feed",
+            "id": "epsilon",
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            }
+          },
+          {
+            "process": "hedger",
+            "id": "epsilon",
+            "params": {
+              "coin": "epsilon",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            }
+          },
+          {
+            "process": "maker",
+            "id": "epsilon",
+            "params": {
+              "coin": "epsilon",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            }
+          }
+        ],
+        "kind": null,
+        "params": null,
+        "owner": "desk",
+        "labels": {
+          "coin": "epsilon"
+        },
+        "description": "EPSILON: a maker and its hedger"
+      },
+      "status": "detached",
+      "reason": "hedger/epsilon restarted with other params by ops",
+      "drift": [
+        {
+          "key": "hedger/epsilon",
+          "kind": "params",
+          "message": "hedger/epsilon runs with other params: size",
+          "diff": {
+            "size": {
+              "before": 0.3,
+              "after": 0.1
+            }
+          }
+        }
+      ],
+      "live": [
+        {
+          "process": "book-feed",
+          "id": "epsilon",
+          "params": {
+            "venue": "sim_a:perp",
+            "depth": 10
+          },
+          "status": "running",
+          "stack": "demo-epsilon"
+        },
+        {
+          "process": "hedger",
+          "id": "epsilon",
+          "params": {
+            "coin": "epsilon",
+            "venue": "sim_a:perp",
+            "size": 0.3,
+            "max_position": 2.0
+          },
+          "status": "running",
+          "stack": "demo-epsilon"
+        },
+        {
+          "process": "maker",
+          "id": "epsilon",
+          "params": {
+            "coin": "epsilon",
+            "venue": "sim_b:perp",
+            "spread_bps": 6.5,
+            "size": 0.1
+          },
+          "status": "running",
+          "stack": "demo-epsilon"
+        }
+      ],
+      "updated_at": "2026-12-01T13:47:37.666868Z",
+      "applied_at": "2026-12-01T13:47:37.666860Z",
+      "applied_by": "ops"
+    },
+    {
+      "spec": {
+        "name": "funding-alerts",
+        "tasks": [
+          {
+            "process": "funding-watch",
+            "id": "all-venues",
+            "params": {
+              "fail": true
+            }
+          }
+        ],
+        "kind": null,
+        "params": null,
+        "owner": "ops",
+        "labels": {},
+        "description": null
+      },
+      "status": "drifted",
+      "reason": null,
+      "drift": [
+        {
+          "key": "funding-watch/all-venues",
+          "kind": "failed",
+          "message": "funding-watch/all-venues failed with no restart left: RuntimeError: venue rejected the session: 401 invalid signature",
+          "diff": {}
+        }
+      ],
+      "live": [
+        {
+          "process": "funding-watch",
+          "id": "all-venues",
+          "params": {
+            "fail": true
+          },
+          "status": "error",
+          "stack": "funding-alerts"
+        }
+      ],
+      "updated_at": "2026-12-01T13:47:37.714735Z",
+      "applied_at": "2026-12-01T13:47:37.714719Z",
+      "applied_by": "ops"
+    },
+    {
+      "spec": {
+        "name": "demo-eta-long-name-to-check-that-wrapping-never-cuts-it-off",
+        "tasks": [
+          {
+            "process": "book-feed",
+            "id": "eta",
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            }
+          },
+          {
+            "process": "hedger",
+            "id": "eta",
+            "params": {
+              "coin": "eta",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            }
+          },
+          {
+            "process": "maker",
+            "id": "eta",
+            "params": {
+              "coin": "eta",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            }
+          }
+        ],
+        "kind": null,
+        "params": null,
+        "owner": "desk",
+        "labels": {
+          "coin": "eta"
+        },
+        "description": "ETA: a maker and its hedger, on trial"
+      },
+      "status": "applied",
+      "reason": null,
+      "drift": [],
+      "live": [
+        {
+          "process": "book-feed",
+          "id": "eta",
+          "params": {
+            "venue": "sim_a:perp",
+            "depth": 10
+          },
+          "status": "running",
+          "stack": "demo-eta-long-name-to-check-that-wrapping-never-cuts-it-off"
+        },
+        {
+          "process": "hedger",
+          "id": "eta",
+          "params": {
+            "coin": "eta",
+            "venue": "sim_a:perp",
+            "size": 0.1,
+            "max_position": 2.0
+          },
+          "status": "running",
+          "stack": "demo-eta-long-name-to-check-that-wrapping-never-cuts-it-off"
+        },
+        {
+          "process": "maker",
+          "id": "eta",
+          "params": {
+            "coin": "eta",
+            "venue": "sim_b:perp",
+            "spread_bps": 6.5,
+            "size": 0.1
+          },
+          "status": "running",
+          "stack": "demo-eta-long-name-to-check-that-wrapping-never-cuts-it-off"
+        }
+      ],
+      "updated_at": "2026-12-01T13:47:37.700924Z",
+      "applied_at": "2026-12-01T13:47:37.700917Z",
+      "applied_by": "ops"
+    },
+    {
+      "spec": {
+        "name": "demo-lambda",
+        "tasks": [
+          {
+            "process": "book-feed",
+            "id": "lambda",
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            }
+          },
+          {
+            "process": "hedger",
+            "id": "lambda",
+            "params": {
+              "coin": "lambda",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            }
+          },
+          {
+            "process": "maker",
+            "id": "lambda",
+            "params": {
+              "coin": "lambda",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            }
+          }
+        ],
+        "kind": null,
+        "params": null,
+        "owner": "desk",
+        "labels": {
+          "coin": "lambda"
+        },
+        "description": "LAMBDA: a maker and its hedger"
+      },
+      "status": "applied",
+      "reason": null,
+      "drift": [],
+      "live": [
+        {
+          "process": "book-feed",
+          "id": "lambda",
+          "params": {
+            "venue": "sim_a:perp",
+            "depth": 10
+          },
+          "status": "running",
+          "stack": "demo-lambda"
+        },
+        {
+          "process": "hedger",
+          "id": "lambda",
+          "params": {
+            "coin": "lambda",
+            "venue": "sim_a:perp",
+            "size": 0.1,
+            "max_position": 2.0
+          },
+          "status": "running",
+          "stack": "demo-lambda"
+        },
+        {
+          "process": "maker",
+          "id": "lambda",
+          "params": {
+            "coin": "lambda",
+            "venue": "sim_b:perp",
+            "spread_bps": 6.5,
+            "size": 0.1
+          },
+          "status": "running",
+          "stack": "demo-lambda"
+        }
+      ],
+      "updated_at": "2026-12-01T13:47:37.679191Z",
+      "applied_at": "2026-12-01T13:47:37.679184Z",
+      "applied_by": "ops"
+    },
+    {
+      "spec": {
+        "name": "demo-sigma",
+        "tasks": [
+          {
+            "process": "book-feed",
+            "id": "sigma",
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            }
+          },
+          {
+            "process": "hedger",
+            "id": "sigma",
+            "params": {
+              "coin": "sigma",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            }
+          },
+          {
+            "process": "maker",
+            "id": "sigma",
+            "params": {
+              "coin": "sigma",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            }
+          }
+        ],
+        "kind": null,
+        "params": null,
+        "owner": "desk",
+        "labels": {
+          "coin": "sigma"
+        },
+        "description": "SIGMA: a maker and its hedger"
+      },
+      "status": "detached",
+      "reason": "maker/sigma stopped by ops",
+      "drift": [
+        {
+          "key": "maker/sigma",
+          "kind": "stopped",
+          "message": "maker/sigma stopped (requested)",
+          "diff": {}
+        }
+      ],
+      "live": [
+        {
+          "process": "book-feed",
+          "id": "sigma",
+          "params": {
+            "venue": "sim_a:perp",
+            "depth": 10
+          },
+          "status": "running",
+          "stack": "demo-sigma"
+        },
+        {
+          "process": "hedger",
+          "id": "sigma",
+          "params": {
+            "coin": "sigma",
+            "venue": "sim_a:perp",
+            "size": 0.1,
+            "max_position": 2.0
+          },
+          "status": "running",
+          "stack": "demo-sigma"
+        },
+        {
+          "process": "maker",
+          "id": "sigma",
+          "params": {
+            "coin": "sigma",
+            "venue": "sim_b:perp",
+            "spread_bps": 6.5,
+            "size": 0.1
+          },
+          "status": "stopped",
+          "stack": "demo-sigma"
+        }
+      ],
+      "updated_at": "2026-12-01T13:47:37.690620Z",
+      "applied_at": "2026-12-01T13:47:37.690571Z",
+      "applied_by": "ops"
+    }
+  ],
+  "blocked": {
+    "stack": "demo-epsilon",
+    "token": "demo-plan-01",
+    "steps": [
+      {
+        "action": "stop",
+        "process": "maker",
+        "id": "epsilon",
+        "key": "maker/epsilon",
+        "layer": -1,
+        "params": null,
+        "live_params": {
+          "coin": "epsilon",
+          "venue": "sim_b:perp",
+          "spread_bps": 6.5,
+          "size": 0.1
+        },
+        "diff": {},
+        "disrupts": [],
+        "adopt": false
+      },
+      {
+        "action": "stop",
+        "process": "hedger",
+        "id": "epsilon",
+        "key": "hedger/epsilon",
+        "layer": -1,
+        "params": null,
+        "live_params": {
+          "coin": "epsilon",
+          "venue": "sim_a:perp",
+          "size": 0.1,
+          "max_position": 2.0
+        },
+        "diff": {},
+        "disrupts": [
+          "maker/epsilon"
+        ],
+        "adopt": false
+      },
+      {
+        "action": "unchanged",
+        "process": "book-feed",
+        "id": "epsilon",
+        "key": "book-feed/epsilon",
+        "layer": 0,
+        "params": {
+          "venue": "sim_a:perp",
+          "depth": 10
+        },
+        "live_params": {
+          "venue": "sim_a:perp",
+          "depth": 10
+        },
+        "diff": {},
+        "disrupts": [],
+        "adopt": false
+      },
+      {
+        "action": "create",
+        "process": "maker",
+        "id": "epsilon-chi",
+        "key": "maker/epsilon-chi",
+        "layer": 0,
+        "params": {
+          "coin": "chi",
+          "venue": "sim_b:perp",
+          "spread_bps": 5.0,
+          "size": 0.1
+        },
+        "live_params": null,
+        "diff": {},
+        "disrupts": [],
+        "adopt": false
+      }
+    ],
+    "errors": [
+      {
+        "id": "engine.invalid-params",
+        "message": "maker/epsilon-chi: invalid params: 1 error(s)",
+        "data": {
+          "key": "maker/epsilon-chi",
+          "errors": [
+            {
+              "type": "less_than_equal",
+              "loc": [
+                "size"
+              ],
+              "msg": "Input should be less than or equal to 0.05",
+              "input": 0.1
+            }
+          ]
+        },
+        "level": "error"
+      }
+    ],
+    "warnings": [],
+    "delete": false,
+    "pause": false
+  },
+  "resume": {
+    "stack": "demo-sigma",
+    "token": "demo-plan-02",
+    "steps": [
+      {
+        "action": "unchanged",
+        "process": "book-feed",
+        "id": "sigma",
+        "key": "book-feed/sigma",
+        "layer": 0,
+        "params": {
+          "venue": "sim_a:perp",
+          "depth": 10
+        },
+        "live_params": {
+          "venue": "sim_a:perp",
+          "depth": 10
+        },
+        "diff": {},
+        "disrupts": [],
+        "adopt": false
+      },
+      {
+        "action": "unchanged",
+        "process": "hedger",
+        "id": "sigma",
+        "key": "hedger/sigma",
+        "layer": 0,
+        "params": {
+          "coin": "sigma",
+          "venue": "sim_a:perp",
+          "size": 0.1,
+          "max_position": 2.0
+        },
+        "live_params": {
+          "coin": "sigma",
+          "venue": "sim_a:perp",
+          "size": 0.1,
+          "max_position": 2.0
+        },
+        "diff": {},
+        "disrupts": [],
+        "adopt": false
+      },
+      {
+        "action": "create",
+        "process": "maker",
+        "id": "sigma",
+        "key": "maker/sigma",
+        "layer": 1,
+        "params": {
+          "coin": "sigma",
+          "venue": "sim_b:perp",
+          "spread_bps": 6.5,
+          "size": 0.1
+        },
+        "live_params": null,
+        "diff": {},
+        "disrupts": [],
+        "adopt": false
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "delete": false,
+    "pause": false
+  },
+  "remove": {
+    "stack": "demo-chi",
+    "token": "demo-plan-03",
+    "steps": [
+      {
+        "action": "stop",
+        "process": "maker",
+        "id": "chi",
+        "key": "maker/chi",
+        "layer": -1,
+        "params": null,
+        "live_params": {
+          "coin": "chi",
+          "venue": "sim_b:perp",
+          "spread_bps": 6.5,
+          "size": 0.1
+        },
+        "diff": {},
+        "disrupts": [],
+        "adopt": false
+      },
+      {
+        "action": "stop",
+        "process": "book-feed",
+        "id": "chi",
+        "key": "book-feed/chi",
+        "layer": -1,
+        "params": null,
+        "live_params": {
+          "venue": "sim_a:perp",
+          "depth": 10
+        },
+        "diff": {},
+        "disrupts": [
+          "maker/chi"
+        ],
+        "adopt": false
+      },
+      {
+        "action": "stop",
+        "process": "hedger",
+        "id": "chi",
+        "key": "hedger/chi",
+        "layer": -1,
+        "params": null,
+        "live_params": {
+          "coin": "chi",
+          "venue": "sim_a:perp",
+          "size": 0.1,
+          "max_position": 2.0
+        },
+        "diff": {},
+        "disrupts": [
+          "maker/chi"
+        ],
+        "adopt": false
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "delete": true,
+    "pause": false
+  },
+  "pause": {
+    "stack": "demo-alpha",
+    "token": "demo-plan-04",
+    "steps": [
+      {
+        "action": "stop",
+        "process": "maker",
+        "id": "alpha",
+        "key": "maker/alpha",
+        "layer": -1,
+        "params": null,
+        "live_params": {
+          "coin": "alpha",
+          "venue": "sim_b:perp",
+          "spread_bps": 6.5,
+          "size": 0.1
+        },
+        "diff": {},
+        "disrupts": [],
+        "adopt": false
+      },
+      {
+        "action": "stop",
+        "process": "hedger",
+        "id": "alpha",
+        "key": "hedger/alpha",
+        "layer": -1,
+        "params": null,
+        "live_params": {
+          "coin": "alpha",
+          "venue": "sim_a:perp",
+          "size": 0.1,
+          "max_position": 2.0
+        },
+        "diff": {},
+        "disrupts": [
+          "maker/alpha"
+        ],
+        "adopt": false
+      },
+      {
+        "action": "stop",
+        "process": "book-feed",
+        "id": "alpha",
+        "key": "book-feed/alpha",
+        "layer": -1,
+        "params": null,
+        "live_params": {
+          "venue": "sim_a:perp",
+          "depth": 10
+        },
+        "diff": {},
+        "disrupts": [
+          "maker/alpha"
+        ],
+        "adopt": false
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "delete": false,
+    "pause": true
+  },
+  "changed": {
+    "status": 409,
+    "detail": {
+      "message": "the plan changed since it was confirmed",
+      "reason": "changed",
+      "plan": {
+        "stack": "demo-epsilon",
+        "token": "demo-plan-05",
+        "steps": [
+          {
+            "action": "unchanged",
+            "process": "book-feed",
+            "id": "epsilon",
+            "key": "book-feed/epsilon",
+            "layer": 0,
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            },
+            "live_params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            },
+            "diff": {},
+            "disrupts": [],
+            "adopt": false
+          },
+          {
+            "action": "restart",
+            "process": "hedger",
+            "id": "epsilon",
+            "key": "hedger/epsilon",
+            "layer": 0,
+            "params": {
+              "coin": "epsilon",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            },
+            "live_params": {
+              "coin": "epsilon",
+              "venue": "sim_a:perp",
+              "size": 0.3,
+              "max_position": 2.0
+            },
+            "diff": {
+              "size": {
+                "before": 0.3,
+                "after": 0.1
+              }
+            },
+            "disrupts": [
+              "maker/epsilon"
+            ],
+            "adopt": false
+          },
+          {
+            "action": "restart",
+            "process": "maker",
+            "id": "epsilon",
+            "key": "maker/epsilon",
+            "layer": 1,
+            "params": {
+              "coin": "epsilon",
+              "venue": "sim_b:perp",
+              "spread_bps": 8.0,
+              "size": 0.1
+            },
+            "live_params": {
+              "coin": "epsilon",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            },
+            "diff": {
+              "spread_bps": {
+                "before": 6.5,
+                "after": 8.0
+              }
+            },
+            "disrupts": [],
+            "adopt": false
+          }
+        ],
+        "errors": [],
+        "warnings": [],
+        "delete": false,
+        "pause": false
+      }
+    }
+  },
+  "audit": [
+    {
+      "stack": "demo-sigma",
+      "ts": "2026-12-01T13:47:40.242688Z",
+      "actor": "ops",
+      "action": "detach",
+      "plan": null,
+      "result": null,
+      "note": "maker/sigma stopped by ops"
+    },
+    {
+      "stack": "demo-sigma",
+      "ts": "2026-12-01T13:47:37.691963Z",
+      "actor": "ops",
+      "action": "apply",
+      "plan": {
+        "stack": "demo-sigma",
+        "token": "demo-plan-06",
+        "steps": [
+          {
+            "action": "create",
+            "process": "book-feed",
+            "id": "sigma",
+            "key": "book-feed/sigma",
+            "layer": 0,
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            },
+            "live_params": null,
+            "diff": {},
+            "disrupts": [],
+            "adopt": false
+          },
+          {
+            "action": "create",
+            "process": "hedger",
+            "id": "sigma",
+            "key": "hedger/sigma",
+            "layer": 0,
+            "params": {
+              "coin": "sigma",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            },
+            "live_params": null,
+            "diff": {},
+            "disrupts": [],
+            "adopt": false
+          },
+          {
+            "action": "create",
+            "process": "maker",
+            "id": "sigma",
+            "key": "maker/sigma",
+            "layer": 1,
+            "params": {
+              "coin": "sigma",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            },
+            "live_params": null,
+            "diff": {},
+            "disrupts": [],
+            "adopt": false
+          }
+        ],
+        "errors": [],
+        "warnings": [],
+        "delete": false,
+        "pause": false
+      },
+      "result": {
+        "ok": true,
+        "steps": [
+          {
+            "key": "book-feed/sigma",
+            "action": "create",
+            "outcome": "done",
+            "error": null
+          },
+          {
+            "key": "hedger/sigma",
+            "action": "create",
+            "outcome": "done",
+            "error": null
+          },
+          {
+            "key": "maker/sigma",
+            "action": "create",
+            "outcome": "done",
+            "error": null
+          }
+        ],
+        "reason": null
+      },
+      "note": null
+    }
+  ],
+  "paused_audit": [
+    {
+      "stack": "demo-delta",
+      "ts": "2026-12-01T13:47:40.252465Z",
+      "actor": "ops",
+      "action": "pause",
+      "plan": {
+        "stack": "demo-delta",
+        "token": "demo-plan-07",
+        "steps": [
+          {
+            "action": "stop",
+            "process": "maker",
+            "id": "delta",
+            "key": "maker/delta",
+            "layer": -1,
+            "params": null,
+            "live_params": {
+              "coin": "delta",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            },
+            "diff": {},
+            "disrupts": [],
+            "adopt": false
+          },
+          {
+            "action": "stop",
+            "process": "hedger",
+            "id": "delta",
+            "key": "hedger/delta",
+            "layer": -1,
+            "params": null,
+            "live_params": {
+              "coin": "delta",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            },
+            "diff": {},
+            "disrupts": [
+              "maker/delta"
+            ],
+            "adopt": false
+          },
+          {
+            "action": "stop",
+            "process": "book-feed",
+            "id": "delta",
+            "key": "book-feed/delta",
+            "layer": -1,
+            "params": null,
+            "live_params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            },
+            "diff": {},
+            "disrupts": [
+              "maker/delta"
+            ],
+            "adopt": false
+          }
+        ],
+        "errors": [],
+        "warnings": [],
+        "delete": false,
+        "pause": true
+      },
+      "result": {
+        "ok": true,
+        "steps": [
+          {
+            "key": "maker/delta",
+            "action": "stop",
+            "outcome": "done",
+            "error": null
+          },
+          {
+            "key": "hedger/delta",
+            "action": "stop",
+            "outcome": "done",
+            "error": null
+          },
+          {
+            "key": "book-feed/delta",
+            "action": "stop",
+            "outcome": "done",
+            "error": null
+          }
+        ],
+        "reason": null
+      },
+      "note": null
+    },
+    {
+      "stack": "demo-delta",
+      "ts": "2026-12-01T13:47:37.657664Z",
+      "actor": "ops",
+      "action": "apply",
+      "plan": {
+        "stack": "demo-delta",
+        "token": "demo-plan-08",
+        "steps": [
+          {
+            "action": "create",
+            "process": "book-feed",
+            "id": "delta",
+            "key": "book-feed/delta",
+            "layer": 0,
+            "params": {
+              "venue": "sim_a:perp",
+              "depth": 10
+            },
+            "live_params": null,
+            "diff": {},
+            "disrupts": [],
+            "adopt": false
+          },
+          {
+            "action": "create",
+            "process": "hedger",
+            "id": "delta",
+            "key": "hedger/delta",
+            "layer": 0,
+            "params": {
+              "coin": "delta",
+              "venue": "sim_a:perp",
+              "size": 0.1,
+              "max_position": 2.0
+            },
+            "live_params": null,
+            "diff": {},
+            "disrupts": [],
+            "adopt": false
+          },
+          {
+            "action": "create",
+            "process": "maker",
+            "id": "delta",
+            "key": "maker/delta",
+            "layer": 1,
+            "params": {
+              "coin": "delta",
+              "venue": "sim_b:perp",
+              "spread_bps": 6.5,
+              "size": 0.1
+            },
+            "live_params": null,
+            "diff": {},
+            "disrupts": [],
+            "adopt": false
+          }
+        ],
+        "errors": [],
+        "warnings": [],
+        "delete": false,
+        "pause": false
+      },
+      "result": {
+        "ok": true,
+        "steps": [
+          {
+            "key": "book-feed/delta",
+            "action": "create",
+            "outcome": "done",
+            "error": null
+          },
+          {
+            "key": "hedger/delta",
+            "action": "create",
+            "outcome": "done",
+            "error": null
+          },
+          {
+            "key": "maker/delta",
+            "action": "create",
+            "outcome": "done",
+            "error": null
+          }
+        ],
+        "reason": null
+      },
+      "note": null
+    }
+  ]
+}

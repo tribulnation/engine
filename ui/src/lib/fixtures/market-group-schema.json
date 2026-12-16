@@ -1,0 +1,946 @@
+{
+ "$defs": {
+  "SpreadMaker": {
+   "additionalProperties": false,
+   "description": "An `spread-maker`; its model and hedge mode go in `params`.",
+   "properties": {
+    "market": {
+     "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+     "title": "Market",
+     "type": "string"
+    },
+    "multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "description": "Asset units per unit of the market's quantity",
+     "title": "Multiplier"
+    },
+    "buy": {
+     "default": true,
+     "title": "Buy",
+     "type": "boolean"
+    },
+    "sell": {
+     "default": true,
+     "title": "Sell",
+     "type": "boolean"
+    },
+    "long_edge_bps": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Least edge of a buy, in bps (bps / 1e4 of the price); required, never negative",
+     "title": "Long Edge Bps"
+    },
+    "short_edge_bps": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Least edge of a sell, in bps (bps / 1e4 of the price)",
+     "title": "Short Edge Bps"
+    },
+    "max_long_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "Largest long the task may open; 0 only closes a short",
+     "title": "Max Long Notional"
+    },
+    "max_short_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "Largest short the task may open; 0 only closes a long",
+     "title": "Max Short Notional"
+    },
+    "signal": {
+     "anyOf": [
+      {
+       "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Binance USD\u24c8-M perp the quotes follow, e.g. `binance:usdm:BTCUSDT`",
+     "title": "Signal"
+    },
+    "signal_multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "title": "Signal Multiplier"
+    },
+    "params": {
+     "additionalProperties": {
+      "$ref": "#/$defs/JsonValue"
+     },
+     "default": {},
+     "description": "Further process params, e.g. `ttl`",
+     "title": "Params",
+     "type": "object"
+    },
+    "collateral": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Collateral id the task leases (None: the SDK's)",
+     "title": "Collateral"
+    },
+    "leverage": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Leverage set on the market at start (None: left as it is)",
+     "title": "Leverage"
+    },
+    "process": {
+     "const": "spread-maker",
+     "title": "Process",
+     "type": "string"
+    },
+    "order_notional": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Notional of a full quote, the model's lot (0 would silently quote nothing)",
+     "title": "Order Notional"
+    }
+   },
+   "required": [
+    "market",
+    "long_edge_bps",
+    "short_edge_bps",
+    "process",
+    "order_notional"
+   ],
+   "title": "SpreadMaker",
+   "type": "object"
+  },
+  "DydxMarketMaker": {
+   "additionalProperties": false,
+   "description": "A `dydx-market-maker`: short-term orders, sized by what is in flight.",
+   "properties": {
+    "market": {
+     "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+     "title": "Market",
+     "type": "string"
+    },
+    "multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "description": "Asset units per unit of the market's quantity",
+     "title": "Multiplier"
+    },
+    "buy": {
+     "default": true,
+     "title": "Buy",
+     "type": "boolean"
+    },
+    "sell": {
+     "default": true,
+     "title": "Sell",
+     "type": "boolean"
+    },
+    "long_edge_bps": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Least edge of a buy, in bps (bps / 1e4 of the price); required, never negative",
+     "title": "Long Edge Bps"
+    },
+    "short_edge_bps": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Least edge of a sell, in bps (bps / 1e4 of the price)",
+     "title": "Short Edge Bps"
+    },
+    "max_long_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "Largest long the task may open; 0 only closes a short",
+     "title": "Max Long Notional"
+    },
+    "max_short_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "Largest short the task may open; 0 only closes a long",
+     "title": "Max Short Notional"
+    },
+    "signal": {
+     "anyOf": [
+      {
+       "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Binance USD\u24c8-M perp the quotes follow, e.g. `binance:usdm:BTCUSDT`",
+     "title": "Signal"
+    },
+    "signal_multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "title": "Signal Multiplier"
+    },
+    "params": {
+     "additionalProperties": {
+      "$ref": "#/$defs/JsonValue"
+     },
+     "default": {},
+     "description": "Further process params, e.g. `ttl`",
+     "title": "Params",
+     "type": "object"
+    },
+    "process": {
+     "const": "dydx-market-maker",
+     "title": "Process",
+     "type": "string"
+    },
+    "max_long_inflight_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Buy notional in flight",
+     "title": "Max Long Inflight Notional"
+    },
+    "max_short_inflight_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Sell notional in flight",
+     "title": "Max Short Inflight Notional"
+    }
+   },
+   "required": [
+    "market",
+    "long_edge_bps",
+    "short_edge_bps",
+    "process",
+    "max_long_inflight_notional",
+    "max_short_inflight_notional"
+   ],
+   "title": "DydxMarketMaker",
+   "type": "object"
+  },
+  "HedgeMarket": {
+   "additionalProperties": false,
+   "description": "A market the hedger routes hedges to, with its limits (the hedger's `HedgeSpec`).",
+   "properties": {
+    "market": {
+     "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+     "title": "Market",
+     "type": "string"
+    },
+    "multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "description": "Asset units per unit of the market's quantity",
+     "title": "Multiplier"
+    },
+    "max_long_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Largest long the hedger may grow to here (None: unlimited)",
+     "title": "Max Long Notional"
+    },
+    "max_short_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Largest short the hedger may grow to here (None: unlimited)",
+     "title": "Max Short Notional"
+    },
+    "max_order_notional": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Largest single hedge order; larger ones are split (None: unlimited)",
+     "title": "Max Order Notional"
+    },
+    "slippage": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Slippage of hedges here (None: the hedger's)",
+     "title": "Slippage"
+    },
+    "leverage": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Leverage the hedger sets here at start (None: left as it is)",
+     "title": "Leverage"
+    }
+   },
+   "required": [
+    "market"
+   ],
+   "title": "HedgeMarket",
+   "type": "object"
+  },
+  "Hedger": {
+   "additionalProperties": false,
+   "description": "The asset's one hedger: where it hedges, and what else it listens to.",
+   "properties": {
+    "hedges": {
+     "description": "Hedge markets in routing order: ties go to the first",
+     "items": {
+      "$ref": "#/$defs/HedgeMarket"
+     },
+     "minItems": 1,
+     "title": "Hedges",
+     "type": "array"
+    },
+    "listen": {
+     "default": [],
+     "description": "Extra legs; the makers' and takers' markets are listened to anyway",
+     "items": {
+      "$ref": "#/$defs/ListenMarket"
+     },
+     "title": "Listen",
+     "type": "array"
+    },
+    "params": {
+     "additionalProperties": {
+      "$ref": "#/$defs/JsonValue"
+     },
+     "default": {},
+     "description": "Further `hedger` params, e.g. `slippage`, `band_notional`",
+     "title": "Params",
+     "type": "object"
+    }
+   },
+   "required": [
+    "hedges"
+   ],
+   "title": "Hedger",
+   "type": "object"
+  },
+  "JsonValue": {},
+  "ListenMarket": {
+   "additionalProperties": false,
+   "description": "A leg the hedger hedges without a maker or taker on it (e.g. manual fills).",
+   "properties": {
+    "market": {
+     "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+     "title": "Market",
+     "type": "string"
+    },
+    "multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "description": "Asset units per unit of the market's quantity",
+     "title": "Multiplier"
+    }
+   },
+   "required": [
+    "market"
+   ],
+   "title": "ListenMarket",
+   "type": "object"
+  },
+  "MarketMaker": {
+   "additionalProperties": false,
+   "description": "A `market-maker`.",
+   "properties": {
+    "market": {
+     "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+     "title": "Market",
+     "type": "string"
+    },
+    "multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "description": "Asset units per unit of the market's quantity",
+     "title": "Multiplier"
+    },
+    "buy": {
+     "default": true,
+     "title": "Buy",
+     "type": "boolean"
+    },
+    "sell": {
+     "default": true,
+     "title": "Sell",
+     "type": "boolean"
+    },
+    "long_edge_bps": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Least edge of a buy, in bps (bps / 1e4 of the price); required, never negative",
+     "title": "Long Edge Bps"
+    },
+    "short_edge_bps": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Least edge of a sell, in bps (bps / 1e4 of the price)",
+     "title": "Short Edge Bps"
+    },
+    "max_long_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "Largest long the task may open; 0 only closes a short",
+     "title": "Max Long Notional"
+    },
+    "max_short_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "Largest short the task may open; 0 only closes a long",
+     "title": "Max Short Notional"
+    },
+    "signal": {
+     "anyOf": [
+      {
+       "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Binance USD\u24c8-M perp the quotes follow, e.g. `binance:usdm:BTCUSDT`",
+     "title": "Signal"
+    },
+    "signal_multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "title": "Signal Multiplier"
+    },
+    "params": {
+     "additionalProperties": {
+      "$ref": "#/$defs/JsonValue"
+     },
+     "default": {},
+     "description": "Further process params, e.g. `ttl`",
+     "title": "Params",
+     "type": "object"
+    },
+    "collateral": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Collateral id the task leases (None: the SDK's)",
+     "title": "Collateral"
+    },
+    "leverage": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Leverage set on the market at start (None: left as it is)",
+     "title": "Leverage"
+    },
+    "process": {
+     "const": "market-maker",
+     "title": "Process",
+     "type": "string"
+    },
+    "max_order_notional": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Quote size (0 would silently quote nothing)",
+     "title": "Max Order Notional"
+    }
+   },
+   "required": [
+    "market",
+    "long_edge_bps",
+    "short_edge_bps",
+    "process",
+    "max_order_notional"
+   ],
+   "title": "MarketMaker",
+   "type": "object"
+  },
+  "Taker": {
+   "additionalProperties": false,
+   "description": "A `twap`.",
+   "properties": {
+    "market": {
+     "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+     "title": "Market",
+     "type": "string"
+    },
+    "multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "description": "Asset units per unit of the market's quantity",
+     "title": "Multiplier"
+    },
+    "buy": {
+     "default": true,
+     "title": "Buy",
+     "type": "boolean"
+    },
+    "sell": {
+     "default": true,
+     "title": "Sell",
+     "type": "boolean"
+    },
+    "long_edge_bps": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Least edge of a buy, in bps (bps / 1e4 of the price); required, never negative",
+     "title": "Long Edge Bps"
+    },
+    "short_edge_bps": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Least edge of a sell, in bps (bps / 1e4 of the price)",
+     "title": "Short Edge Bps"
+    },
+    "max_long_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "Largest long the task may open; 0 only closes a short",
+     "title": "Max Long Notional"
+    },
+    "max_short_notional": {
+     "anyOf": [
+      {
+       "minimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "0",
+     "description": "Largest short the task may open; 0 only closes a long",
+     "title": "Max Short Notional"
+    },
+    "signal": {
+     "anyOf": [
+      {
+       "pattern": "^[^:\\s]+:[^:\\s]*:\\S+$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Binance USD\u24c8-M perp the quotes follow, e.g. `binance:usdm:BTCUSDT`",
+     "title": "Signal"
+    },
+    "signal_multiplier": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "default": "1",
+     "title": "Signal Multiplier"
+    },
+    "params": {
+     "additionalProperties": {
+      "$ref": "#/$defs/JsonValue"
+     },
+     "default": {},
+     "description": "Further process params, e.g. `ttl`",
+     "title": "Params",
+     "type": "object"
+    },
+    "collateral": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Collateral id the task leases (None: the SDK's)",
+     "title": "Collateral"
+    },
+    "leverage": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Leverage set on the market at start (None: left as it is)",
+     "title": "Leverage"
+    },
+    "max_order_notional": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0.0,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "description": "Largest single take; required, as 0 would silently take nothing",
+     "title": "Max Order Notional"
+    }
+   },
+   "required": [
+    "market",
+    "long_edge_bps",
+    "short_edge_bps",
+    "max_order_notional"
+   ],
+   "title": "Taker",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "description": "One asset's hedge group: one hedger over every maker and taker of the asset.",
+ "properties": {
+  "asset": {
+   "format": "asset-id",
+   "title": "Asset",
+   "type": "string"
+  },
+  "hedger": {
+   "$ref": "#/$defs/Hedger"
+  },
+  "makers": {
+   "default": [],
+   "items": {
+    "discriminator": {
+     "mapping": {
+      "spread-maker": "#/$defs/SpreadMaker",
+      "dydx-market-maker": "#/$defs/DydxMarketMaker",
+      "market-maker": "#/$defs/MarketMaker"
+     },
+     "propertyName": "process"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/$defs/MarketMaker"
+     },
+     {
+      "$ref": "#/$defs/DydxMarketMaker"
+     },
+     {
+      "$ref": "#/$defs/SpreadMaker"
+     }
+    ]
+   },
+   "title": "Makers",
+   "type": "array"
+  },
+  "takers": {
+   "default": [],
+   "items": {
+    "$ref": "#/$defs/Taker"
+   },
+   "title": "Takers",
+   "type": "array"
+  }
+ },
+ "required": [
+  "asset",
+  "hedger"
+ ],
+ "title": "MarketGroupParams",
+ "type": "object"
+}

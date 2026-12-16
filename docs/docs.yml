@@ -1,0 +1,39 @@
+# Sidebar order for the docs site. Structure comes from the directory tree; this file
+# only orders siblings. `index.md` is always first; anything not listed follows the
+# listed entries, alphabetically. A directory is a bare entry when its own contents
+# need no ordering, or a key with its own list when they do.
+#
+# This is also the reading order behind every page's next/previous footer, so after
+# changing anything here run `python lib/tests/test_docs.py --fix` to rewrite them.
+
+- quickstart.md
+- tutorial:
+    - first-process.md
+    - state.md
+    - params.md
+    - requirements.md
+    - restarts.md
+    - faults.md
+    - run.md
+    - go-live.md
+- concepts:
+    - processes.md
+    - requirements.md
+    - supervision.md
+    - workers.md
+    - stacks.md
+    - metrics.md
+- strategies:
+    - spread_watch.md
+    - dca.md
+- reference:
+    - cli.md
+    - configuration.md
+    - http-api.md
+    - python.md
+    - upgrading.md
+- internals:
+    - task-lifecycle.md
+    - manager.md
+    - workers.md
+    - modules.md

@@ -1,0 +1,266 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+    outputs:
+      version:
+        value: ${{ jobs.build.outputs.version }}
+      strategies-version:
+        value: ${{ jobs.strategies.outputs.version }}
+
+permissions:
+  contents: read
+
+# Every job runs on GitHub-hosted runners: pull requests, including ones from forks,
+# never reach a self-hosted machine.
+# One run per workflow and PR (or branch): a new push cancels the PR's
+# superseded run.
+# Called from release.yml, the group is `Release-<pr>`, which no other run shares.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The package allows tribulnation-sdk >=4.3 (4.x); `build` resolves the newest, this
+  # job holds the lowest so the floor stays tested. It runs on pushes to main and on the
+  # release PR (head `release/engine`, also when release.yml calls this workflow), not on
+  # every PR.
+  sdk-floor:
+    if: github.event_name == 'push' || github.head_ref == 'release/engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: lib/pyproject.toml
+
+      - name: Install Python dependencies at the lowest SDK
+        run: |
+          cp README.md lib/README.md
+          uv pip install './lib[test,uvloop]' 'tribulnation-sdk[dydx,gateway,hyperliquid]==4.3.0' pyright
+
+      - name: Type-check package
+        run: pyright lib/src
+
+      - name: Run Python tests
+        run: pytest lib/tests -q -n auto
+
+  # tribulnation-strategies against the lowest engine it allows, from PyPI rather than the
+  # tree, so a strategy can't rely on engine API that is on main but not yet released. Runs
+  # on pushes to main and on the strategies release PR, like `sdk-floor`.
+  strategies-floor:
+    if: github.event_name == 'push' || github.head_ref == 'release/strategies'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: strategies/pyproject.toml
+
+      - name: Install the strategies at the lowest engine
+        run: |
+          floor=$(python - <<'PY'
+          import re
+          import tomllib
+          from pathlib import Path
+
+          project = tomllib.loads(Path('strategies/pyproject.toml').read_text())['project']
+          engine = next(d for d in project['dependencies'] if d.startswith('tribulnation-engine'))
+          print(re.search(r'>=\s*([^,\s]+)', engine).group(1))
+          PY
+          )
+          uv pip install './strategies[test]' "tribulnation-engine==$floor" pyright
+
+      - name: Type-check package
+        run: pyright strategies/src
+
+      # `tn engine init` listing the strategies is an engine feature; the `strategies` job
+      # tests it with the tree's engine, and released engines before it don't have it.
+      - name: Run tests
+        run: pytest strategies/tests -q -k 'not test_init_lists_every_strategy'
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: lib/pyproject.toml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install Python dependencies
+        run: |
+          cp README.md lib/README.md
+          uv pip install './lib[test,uvloop]' build twine pyright
+
+      - id: package
+        name: Read version and validate release bump
+        env:
+          RELEASE_BRANCH: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+          from packaging.version import Version
+
+          project = tomllib.loads(Path('lib/pyproject.toml').read_text())['project']
+          version = project['version']
+          if os.environ['RELEASE_BRANCH'] == 'release/engine':
+              base = subprocess.check_output(
+                  ['git', 'show', os.environ['BASE_SHA'] + ':lib/pyproject.toml'], text=True
+              )
+              previous = tomllib.loads(base)['project']['version']
+              if Version(version) <= Version(previous):
+                  raise SystemExit(f'Release version {version} must exceed {previous}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'version={version}\n')
+          PY
+
+      - name: Type-check package
+        run: pyright lib/src
+
+      - name: Run Python tests
+        run: pytest lib/tests -q -n auto
+
+      - name: Build dashboard
+        working-directory: ui
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Build and validate distributions
+        run: |
+          python -m build --installer uv lib --outdir dist
+          python -m twine check --strict dist/*
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheel = next(Path('dist').glob('*.whl'))
+          with ZipFile(wheel) as package:
+              files = package.namelist()
+              assert 'tribulnation/engine/ui/index.html' in files, 'Dashboard missing from wheel'
+              assert any(name.startswith('tribulnation/engine/ui/_app/') for name in files), 'Dashboard assets missing from wheel'
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/*
+          if-no-files-found: error
+
+  # The built-in strategies (`strategies/`, published as tribulnation-strategies), checked
+  # against this checkout's engine: both are installed from the tree, so a change to either
+  # side is tested with the other. Installing the engine's `strategies` extra makes uv check
+  # the circular pin: each tree version must satisfy the other's range. Its release branch
+  # is `release/strategies`.
+  strategies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: |
+            lib/pyproject.toml
+            strategies/pyproject.toml
+
+      - name: Install Python dependencies
+        run: |
+          cp README.md lib/README.md
+          uv pip install './lib[test,strategies]' './strategies[test]' build twine pyright ruff
+
+      # Validated against the `strategies-v*` tags rather than the base branch, so the first
+      # release (no tag yet) publishes the version the package was created with.
+      - id: package
+        name: Read version and validate release bump
+        env:
+          RELEASE_BRANCH: ${{ github.head_ref }}
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+          from packaging.version import Version
+
+          version = tomllib.loads(Path('strategies/pyproject.toml').read_text())['project']['version']
+          if os.environ['RELEASE_BRANCH'] == 'release/strategies':
+              tags = subprocess.check_output(['git', 'tag', '--list', 'strategies-v*'], text=True).split()
+              released = [Version(tag.removeprefix('strategies-v')) for tag in tags]
+              if released and Version(version) <= max(released):
+                  raise SystemExit(f'Release version {version} must exceed {max(released)}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'version={version}\n')
+          PY
+
+      - name: Lint
+        run: |
+          ruff check --config ruff.toml strategies
+          ruff format --config ruff.toml --check strategies
+
+      - name: Type-check package
+        run: pyright strategies/src
+
+      - name: Run tests
+        run: pytest strategies/tests -q
+
+      - name: Build and validate distributions
+        run: |
+          python -m build --installer uv strategies --outdir strategies-dist
+          python -m twine check --strict strategies-dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strategies-distributions
+          path: strategies-dist/*
+          if-no-files-found: error

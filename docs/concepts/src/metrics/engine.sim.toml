@@ -1,0 +1,25 @@
+[engine]
+processes = ["watch:Watch"]
+
+[[tasks]]
+process = "watch"
+id      = "btc"
+args    = { market = "sim:perp:BTC" }
+
+[[tasks]]
+process = "watch"
+id      = "eth"
+args    = { market = "sim:perp:ETH" }
+
+[sim.assets.BTC]
+price = "60000"
+
+[sim.assets.ETH]
+price = "3000"
+
+[sim.accounts.sim.markets.BTC]
+asset = "BTC"
+
+[sim.accounts.sim.markets.ETH]
+asset = "ETH"
+half_spread = "0.0015"

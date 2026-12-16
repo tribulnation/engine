@@ -1,0 +1,11 @@
+[engine]
+processes = ["mid:Mid", "quote:Quote"]
+
+[accounts.hl]
+venue  = "hyperliquid"
+public = true
+
+[[tasks]]
+process = "mid"
+id      = "btc"
+args    = { market = "hl::BTC" }

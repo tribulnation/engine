@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tribulnation Engine</title>
+  <!-- Favicons follow the browser's colour scheme, not the app's theme toggle. The SVG
+       switches by itself (an embedded prefers-color-scheme query); the raster fallbacks
+       are swapped to their `data-dark-href` by the script below. -->
+  <link rel="icon" href="%sveltekit.assets%/favicon.ico" data-dark-href="%sveltekit.assets%/favicon-dark.ico" type="image/x-icon" sizes="16x16 32x32 48x48" />
+  <link rel="icon" href="%sveltekit.assets%/favicon-96x96.png" data-dark-href="%sveltekit.assets%/favicon-96x96-dark.png" type="image/png" sizes="96x96" />
+  <link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" sizes="any" />
+  <link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" sizes="180x180" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+    // Apply a forced theme before first paint (see src/lib/theme.ts).
+    try {
+      const t = localStorage.getItem('engine-theme')
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+    } catch {}
+
+    // Swap raster favicons with the browser's colour scheme.
+    try {
+      const dark = matchMedia('(prefers-color-scheme: dark)')
+      const icons = Array.from(document.querySelectorAll('link[data-dark-href]'), link => ({
+        link, light: link.getAttribute('href'), dark: link.dataset.darkHref,
+      }))
+      const apply = () => icons.forEach(i => i.link.setAttribute('href', dark.matches ? i.dark : i.light))
+      apply()
+      dark.addEventListener('change', apply)
+    } catch {}
+  </script>
+  %sveltekit.head%
+</head>
+<body>
+  <div id="svelte">%sveltekit.body%</div>
+</body>
+</html>

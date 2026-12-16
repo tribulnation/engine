@@ -1,0 +1,238 @@
+{
+  "$defs": {
+    "HedgeSpec": {
+      "additionalProperties": false,
+      "description": "A hedge market and its limits: `{market: {market, multiplier}, max_long_notional, ...}`.\n\nA plain market id stands for `{market: <id>}`, with no limits.",
+      "properties": {
+        "market": {
+          "$ref": "#/$defs/StrictMarketSpec",
+          "description": "Hedge market and its multiplier"
+        },
+        "max_long_notional": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Largest long position the hedger may grow to here, in the market's quote (None: unlimited). Reducing a short is never limited",
+          "title": "Max Long Notional"
+        },
+        "max_short_notional": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Largest short position the hedger may grow to here, in the market's quote (None: unlimited). Reducing a long is never limited",
+          "title": "Max Short Notional"
+        },
+        "max_order_notional": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Largest single hedge order here, in the market's quote; larger ones are split into clips (None: unlimited)",
+          "title": "Max Order Notional"
+        },
+        "slippage": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Slippage of hedges here, overriding the hedger's `slippage` (None: the hedger's)",
+          "title": "Slippage"
+        }
+      },
+      "required": [
+        "market"
+      ],
+      "title": "HedgeSpec",
+      "type": "object"
+    },
+    "StrictMarketSpec": {
+      "additionalProperties": false,
+      "description": "A `MarketSpec` that rejects unknown keys, so a misplaced limit is an error rather than ignored.",
+      "format": "market-spec",
+      "properties": {
+        "market": {
+          "format": "market-id",
+          "title": "Market",
+          "type": "string"
+        },
+        "multiplier": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "1",
+          "title": "Multiplier"
+        }
+      },
+      "required": [
+        "market"
+      ],
+      "title": "StrictMarketSpec",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "listen": {
+      "description": "Markets whose fills are hedged, e.g. `{'dydx:perp:ONDO-USD'}`; no limits: the hedger never trades them",
+      "items": {
+        "$ref": "#/$defs/StrictMarketSpec"
+      },
+      "title": "Listen",
+      "type": "array",
+      "uniqueItems": true
+    },
+    "hedges": {
+      "description": "Markets hedges are routed to, each `{market: {market, multiplier}, max_long_notional, max_short_notional, max_order_notional, slippage}` (limits optional, unlimited by default; a plain market id has none); ties on net price go to the one listed first",
+      "items": {
+        "$ref": "#/$defs/HedgeSpec"
+      },
+      "minItems": 1,
+      "title": "Hedges",
+      "type": "array"
+    },
+    "slippage": {
+      "anyOf": [
+        {
+          "minimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0.001",
+      "description": "Margin through each hedge slice's worst level, relative (0.001 = 10 bps)",
+      "title": "Slippage"
+    },
+    "max_book_age": {
+      "default": 5,
+      "description": "Seconds after which a hedge book's best bid/ask is stale: hedges route to stale books only when no fresh one takes them. On venues whose books push only on change (e.g. thin Lighter markets), a quiet book ages too",
+      "exclusiveMinimum": 0,
+      "title": "Max Book Age",
+      "type": "number"
+    },
+    "rounds": {
+      "default": 2,
+      "description": "Allocation rounds per hedge: the first, plus re-routes of what didn't fill",
+      "minimum": 1,
+      "title": "Rounds",
+      "type": "integer"
+    },
+    "trades_source": {
+      "default": "fastest",
+      "description": "dYdX fill feed (`settings.dydx.trades_source`); other venues ignore it",
+      "enum": [
+        "indexer",
+        "node",
+        "fastest"
+      ],
+      "title": "Trades Source",
+      "type": "string"
+    },
+    "throttle_seconds": {
+      "default": 0.005,
+      "description": "Seconds to batch fills after the first one",
+      "title": "Throttle Seconds",
+      "type": "number"
+    },
+    "rebalance": {
+      "default": true,
+      "description": "Route the asset's net position when it stays off `target`",
+      "title": "Rebalance",
+      "type": "boolean"
+    },
+    "target": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "description": "Net position to hold over `listen` and `hedges`, in asset units: e.g. the spot inventory left unhedged",
+      "title": "Target"
+    },
+    "rebalance_interval": {
+      "default": 20,
+      "description": "Seconds between net position checks",
+      "title": "Rebalance Interval",
+      "type": "number"
+    },
+    "confirmations": {
+      "default": 3,
+      "description": "Stable checks needed before rebalancing",
+      "minimum": 1,
+      "title": "Confirmations",
+      "type": "integer"
+    },
+    "confirm_interval": {
+      "default": 5,
+      "description": "Seconds between confirmation checks",
+      "title": "Confirm Interval",
+      "type": "number"
+    },
+    "rebalance_cooldown": {
+      "default": 30,
+      "description": "Seconds to wait after a rebalance",
+      "title": "Rebalance Cooldown",
+      "type": "number"
+    },
+    "rules_interval": {
+      "default": 3600,
+      "description": "Seconds between hedge market rules refreshes",
+      "title": "Rules Interval",
+      "type": "number"
+    }
+  },
+  "required": [
+    "listen",
+    "hedges"
+  ],
+  "title": "Params",
+  "type": "object"
+}

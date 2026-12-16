@@ -1,0 +1,12 @@
+[engine]
+processes = ["mid:Mid"]
+
+[[tasks]]
+process = "mid"
+id      = "btc"
+
+[sim.assets.BTC]
+price = "60000"
+
+[sim.accounts.sim.markets.BTC]
+asset = "BTC"

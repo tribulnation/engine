@@ -1,0 +1,71 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><a href="../index.md">Docs</a></td>
+<td align="center"><a href="../tutorial/index.md">Tutorial</a></td>
+<td align="center"><a href="../concepts/index.md">Concepts</a></td>
+<td align="center"><a href="../strategies/index.md">Strategies</a></td>
+<td align="center"><b>Reference</b></td>
+<td align="center"><a href="../internals/index.md">Internals</a></td>
+</tr></table>
+<!-- /github-only -->
+
+# HTTP API
+
+The manager serves JSON under `/api` on its port (`http://localhost:3121` by default) and the dashboard at `/`. There is no authentication: anyone who can reach the port can start and stop tasks. Keep the default host, `localhost`, or put an authenticating proxy in front.
+
+## Routes
+
+`T` stands for `/api/task/{process}/{id}`.
+
+| Area | Method and path | Purpose |
+| --- | --- | --- |
+| Health | `GET /api/health` | `{status, processes, tasks}` |
+| Processes | `GET`, `POST /api/processes` | Registered processes with schema, members and graph `declaration`; load one with `{"target": "module:Class"}` |
+| Tasks | `GET /api/tasks`, `/api/tasks/history` | Active tasks; stored tasks |
+| | `GET`, `POST`, `DELETE T` | Get; start with `{"params": {...}}`; stop (`?purge=true` also deletes history) |
+| | `POST T/restart` | Restart with new params, or the current ones |
+| Logs | `GET`, `DELETE T/logs`; `GET T/attempts` | Log rows, paged; clear logs; every attempt |
+| Stacks | `GET /api/stacks[/{name}]`, `GET .../audit` | State and drift; who changed it |
+| | `PUT`, `DELETE /api/stacks/{name}`, `POST .../pause`, `.../resume` | A plan; with `?confirm=<token>`, carry it out (see [Stacks](../concepts/stacks.md)) |
+| | `POST /api/stacks/pause-all`, `/api/stacks/resume-all` | One plan per stack and the batch's token; with `?confirm=<token>`, pause or resume each and return `results` (409 if the batch changed) |
+| | `GET /api/stack-kinds` | Registered [stack classes](../concepts/stacks.md#stack-classes): `[{kind, doc, schema}]` |
+| Metrics | `GET /api/metrics`, `/badge`, `/history`; `WS /api/metrics/ws` | Definitions and summaries, band counts, one series, live windows |
+| Markets | `GET /api/markets[/{account}]` | Catalogue markets for the market picker; under `tn engine sim`, the sim accounts' markets first |
+| Assets | `GET /api/assets?q=&limit=`, `/api/assets/{id}` | Catalogue assets for the asset picker: `[{id, symbol, name, icon?, accounts}]` (`icon` only when the catalogue has one), best matches first, then those more accounts trade; without `q`, the traded ones. One asset, or 404 if it isn't catalogued. Under `tn engine sim`, the `[sim.assets]` assets too, by their names, first |
+| Live | `WS /api/ws`; `GET /api/streams` | The live feed; `ui` Stream events as SSE |
+| Debug | `GET /api/debug/memory` | Manager memory diagnostics |
+| Sim | `/api/sim/...` | Sim panel routes, only under `tn engine sim` |
+
+## Tasks
+
+A task is `{process, id, key, status, params, start, attempt, stop_reason, error, traceback, started_at, stopped_at}`. `start` counts the key's starts across manager restarts; `attempt` counts attempts within the current start. Live tasks also carry `states`, `targets` (the tasks their requirements resolve to) and, with workers, `worker`. Long values arrive as a preview with `truncated: true`.
+
+Errors:
+
+- **404**: unknown process or task.
+- **409**: `AlreadyRunning`, `PlacementConflict`, `UnmetDependency` (with `missing`), `ParamsConflict` (with `running` and `requested`).
+- **422**: invalid params, or `DependencyCycle` (with `cycle`).
+
+## Stacks
+
+`PUT /api/stacks/{name}` takes `{"tasks": [...]}` for a plain stack, or `{"kind": ..., "params": {...}}` for a class stack, plus `owner`, `labels` and `description`. Sending both, a `kind` without `params`, or an unknown key is a `422`. Sending `tasks` for a class stack is the error `engine.stack-kind-change`; to make it plain, delete it and create it again. A client should send `kind` only to an engine whose OpenAPI schema (`/openapi.json`) has `kind` in `StackReq`: an engine older than 0.13.0 reads such a body as an empty task list.
+
+`GET /api/stack-kinds` lists each kind with its class's own docstring (`doc`, or `null`) and its params' JSON schema, where every object refuses unknown keys.
+
+## The live feed
+
+`/api/ws` sends JSON messages typed by `t`. It opens with `snapshot` and `stacks`, then sends `task_update`, `task_end`, `log`, `control`, `state`, `stack` and `stack_removed` in publish order, with `ping` when idle. A client that falls behind is disconnected and gets a fresh snapshot on reconnect, rather than a feed with gaps.
+
+Streams declared with `ui=True` forward their events too: select them on the websocket with `?streams=<process>/<id>:<name>,...` (shell patterns), or read them as SSE from `GET /api/streams?task=<process>/<id>&name=<name>`. Nothing is replayed, and a consumer that falls behind loses events and is told how many with a `dropped` message.
+
+## Control actions
+
+Every `start`, `auto-start`, `stop`, `auto-stop` and `restart` becomes one line in the task's log, such as `stop maker/btc by api`, and a `control` event; there is no separate control history. Routes that change tasks take `?actor=` (default `api`). The actor is a label, not an identity: a task key for a task acting through `self.tasks`, `cli` and `ui` for `tn engine task` and the dashboard, `config` for `[[tasks]]` at startup, `engine` for a stack re-apply at startup, `runtime` for auto-stops, `stack:<name> by <actor>` for a stack applied, paused, resumed or deleted by `<actor>`, and `sim` for scripted kills.
+
+<!-- next -->
+
+---
+
+← [Configuration](configuration.md) · **Next:** [Python API](python.md) →
+
+<!-- /next -->

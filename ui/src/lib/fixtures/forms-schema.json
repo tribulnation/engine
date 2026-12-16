@@ -1,0 +1,55 @@
+{
+  "$defs": {
+    "MarketSpec": {
+      "format": "market-spec",
+      "properties": {
+        "market": { "format": "market-id", "title": "Market", "type": "string" },
+        "multiplier": { "anyOf": [{ "exclusiveMinimum": 0, "type": "number" }, { "type": "string" }], "default": "1", "title": "Multiplier" }
+      },
+      "required": ["market"],
+      "title": "MarketSpec",
+      "type": "object"
+    },
+    "Leg": {
+      "properties": {
+        "spec": { "$ref": "#/$defs/MarketSpec" },
+        "side": { "enum": ["buy", "sell"], "title": "Side", "type": "string" },
+        "post_only": { "default": true, "title": "Post Only", "type": "boolean" },
+        "tags": { "items": { "type": "string" }, "title": "Tags", "type": "array" }
+      },
+      "required": ["spec", "side"],
+      "title": "Leg",
+      "type": "object"
+    },
+    "Basket": {
+      "properties": {
+        "name": { "title": "Name", "type": "string" },
+        "legs": { "items": { "$ref": "#/$defs/Leg" }, "title": "Legs", "type": "array" },
+        "markets": { "items": { "format": "market-id", "type": "string" }, "title": "Markets", "type": "array" }
+      },
+      "required": ["name"],
+      "title": "Basket",
+      "type": "object"
+    },
+    "Node": {
+      "properties": {
+        "label": { "title": "Label", "type": "string" },
+        "children": { "items": { "$ref": "#/$defs/Node" }, "title": "Children", "type": "array" }
+      },
+      "title": "Node",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "size": { "title": "Size", "type": "number" },
+    "specs": { "items": { "$ref": "#/$defs/MarketSpec" }, "title": "Specs", "type": "array" },
+    "by_name": { "additionalProperties": { "$ref": "#/$defs/MarketSpec" }, "title": "By Name", "type": "object" },
+    "baskets": { "items": { "$ref": "#/$defs/Basket" }, "title": "Baskets", "type": "array" },
+    "maybe_legs": { "anyOf": [{ "items": { "$ref": "#/$defs/Leg" }, "type": "array" }, { "type": "null" }], "default": null, "title": "Maybe Legs" },
+    "tree": { "items": { "$ref": "#/$defs/Node" }, "title": "Tree", "type": "array" },
+    "numbers": { "items": { "type": "number" }, "title": "Numbers", "type": "array" }
+  },
+  "required": ["size", "baskets"],
+  "title": "Params",
+  "type": "object"
+}

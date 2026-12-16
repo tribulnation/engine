@@ -1,0 +1,191 @@
+[
+  {
+    "kind": "market-group",
+    "doc": "One asset's hedger with its makers.\n\nQuoters go when killed.",
+    "schema": {
+      "$defs": {
+        "Hedger": {
+          "additionalProperties": false,
+          "properties": {
+            "market": {
+              "$ref": "#/$defs/MarketSpec"
+            },
+            "max_notional": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "default": "5000",
+              "title": "Max Notional"
+            },
+            "slippage": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "default": "0.002",
+              "title": "Slippage"
+            }
+          },
+          "required": [
+            "market"
+          ],
+          "title": "Hedger",
+          "type": "object"
+        },
+        "Maker": {
+          "additionalProperties": false,
+          "properties": {
+            "process": {
+              "default": "market-maker",
+              "enum": [
+                "market-maker",
+                "spread-maker"
+              ],
+              "title": "Process",
+              "type": "string"
+            },
+            "market": {
+              "format": "market-id",
+              "title": "Market",
+              "type": "string"
+            },
+            "quote": {
+              "$ref": "#/$defs/Quote",
+              "default": {
+                "spread_bps": 10,
+                "size": "100"
+              }
+            },
+            "overrides": {
+              "additionalProperties": true,
+              "default": {},
+              "title": "Overrides",
+              "type": "object"
+            }
+          },
+          "required": [
+            "market"
+          ],
+          "title": "Maker",
+          "type": "object"
+        },
+        "MarketSpec": {
+          "additionalProperties": false,
+          "description": "A market and its contract multiplier, as a params field.\n\nA plain market ID validates as a spec with multiplier 1, so `'hl::BTC'` works\nwherever a `MarketSpec` is expected (e.g. in `engine.toml`). Specs are hashable, so\nthey fit in `set[MarketSpec]` params.\n\nExamples:\n  ```python\n  class HedgerParams(BaseParams):\n    hedges: set[MarketSpec]\n\n\n  HedgerParams.model_validate(\n    {'hedges': ['hl::BTC', {'market': 'hl::kPEPE', 'multiplier': 1000}]}\n  )\n  ```",
+          "format": "market-spec",
+          "properties": {
+            "market": {
+              "format": "market-id",
+              "title": "Market",
+              "type": "string"
+            },
+            "multiplier": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "default": "1",
+              "title": "Multiplier"
+            }
+          },
+          "required": [
+            "market"
+          ],
+          "title": "MarketSpec",
+          "type": "object"
+        },
+        "Quote": {
+          "additionalProperties": false,
+          "properties": {
+            "spread_bps": {
+              "default": 10,
+              "title": "Spread Bps",
+              "type": "integer"
+            },
+            "size": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "default": "100",
+              "title": "Size"
+            }
+          },
+          "title": "Quote",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "One asset's hedger with its makers.",
+      "properties": {
+        "asset": {
+          "description": "Catalogue asset ID; the stack name",
+          "format": "asset-id",
+          "title": "Asset",
+          "type": "string"
+        },
+        "hedger": {
+          "$ref": "#/$defs/Hedger"
+        },
+        "makers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Maker"
+          },
+          "title": "Makers",
+          "type": "array"
+        },
+        "floor": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Floor"
+        },
+        "extra": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Extra",
+          "type": "object"
+        },
+        "killed": {
+          "default": false,
+          "title": "Killed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "asset",
+        "hedger"
+      ],
+      "title": "MarketGroupParams",
+      "type": "object"
+    }
+  }
+]

@@ -1,0 +1,61 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><a href="../index.md">Docs</a></td>
+<td align="center"><a href="../tutorial/index.md">Tutorial</a></td>
+<td align="center"><a href="../concepts/index.md">Concepts</a></td>
+<td align="center"><a href="../strategies/index.md">Strategies</a></td>
+<td align="center"><a href="../reference/index.md">Reference</a></td>
+<td align="center"><b>Internals</b></td>
+</tr></table>
+<!-- /github-only -->
+
+# Manager and Storage
+
+The manager (`manager/`) turns every status change, log line and State update into a stored row and a live event, without making the runtime wait.
+
+## Boot
+
+`Manager.__aenter__` runs in this order:
+
+1. Open `engine.db`, migrate it, mark active task rows `stopped`, close open attempts, and load the last start number of every task.
+2. Enter the runtime (or the coordinator, with workers) and install the recorder's handlers.
+3. Start the store writers, metrics and stacks.
+4. Load `[engine] processes`, start the `[[tasks]]` from `engine.toml` as actor `config`, then re-apply stacks if that is enabled.
+
+The HTTP server starts only after this. Without workers, the gateway client connects before the manager is built; with workers, only the workers connect.
+
+## From the runtime to the screen
+
+`Events` handlers are called synchronously inside whatever caused the event, so each one queues work and returns. One that raises is logged and skipped.
+
+1. `Recorder.changed` numbers the change with its start and puts the task and attempt upserts on one unbounded queue, in order. A single writer commits them one at a time, so the stored status only moves forward.
+2. It then calls `on_change`, which puts a `task_update` or `task_end` event on every websocket's bounded queue. A socket whose queue fills is closed.
+3. `feed_socket` sends each queue in order. The dashboard upserts tasks by key.
+
+Log lines go on a bounded queue and are written in batches; overflow is counted in `dropped_logs`. States are never stored: `StateFeed` publishes the latest value of each, throttled, only while someone listens.
+
+## engine.db
+
+`engine.db` (`[daemon] db`) is SQLite in WAL mode. It holds the latest snapshot of every task, one row per attempt, the logs, and the stacks with their audit log. The schema version lives in `PRAGMA user_version`, and `manager/schema.py` migrates it in place. Metrics go to `<db stem>.metrics.db` next to it.
+
+Resetting active rows on open makes a crashed manager read as a stop in the history.
+
+`(process, id, start, attempt)` names one attempt for good, across restarts of the task and of the manager. Purging a task deletes its rows, but a running manager keeps counting starts from where it was.
+
+## Shutdown
+
+Tasks stop while the gateway can still reach the venues:
+
+1. Children of `tn engine start` run in their own process groups, so a signal reaches only the launcher. It sends SIGTERM to the manager; a second signal kills both children.
+2. The manager's server (`Server.capture_signals`) ends without raising the signal again, so the manager's context unwinds.
+3. Stacks close first, so shutdown neither detaches nor drifts them. Every task then stops with reason `shutdown`, dependents first. The recorder drains its queues and the store closes last.
+4. If a run ignored every cancellation, `exit_if_stuck` logs the stuck keys and exits. Workers do the same.
+5. The launcher waits until the manager exited and its output pipe closed (workers inherit it), then stops the gateway.
+
+<!-- next -->
+
+---
+
+← [How a Task Runs](task-lifecycle.md) · **Next:** [Workers and the Wire](workers.md) →
+
+<!-- /next -->
