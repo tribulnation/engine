@@ -13,6 +13,16 @@
 
 What changes when you move an engine project or database from an older release.
 
+## From 0.14.0
+
+Nothing to change. New:
+
+1. **Built-in strategies:** `pip install "tribulnation-engine[strategies]"` installs [`tribulnation-strategies`](../strategies/index.md) 0.1.0, with `spread-watch` and `dca`, and `tn engine init` then lists them in `engine.toml`'s `processes`. Listed strategies are loaded, not started.
+2. **`tn engine init` scaffolds `processes/`:** the example process is now `processes/depth_listener.py` (`processes.depth_listener:DepthListener`). Existing projects are not touched.
+3. **Simulator markets in the market picker:** under `tn engine sim`, the picker lists the simulator's accounts and markets ([CLI](cli.md#rehearsing-on-the-simulator)).
+4. **`cancel_all_after` metrics:** `Market.cancel_all_after` (SDK 4.7) is timed as a venue write in the `venue.*` built-ins ([Metrics](../concepts/metrics.md)).
+5. **Tutorial:** a step-by-step [tutorial](../tutorial/index.md) on the simulator, loops first, with `run()` as the full-control step.
+
 ## From 0.13.1
 
 Nothing to change. New:
