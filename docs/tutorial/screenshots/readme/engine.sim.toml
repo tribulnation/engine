@@ -1,0 +1,36 @@
+# The project behind the README's dashboard screenshot (shoot.mjs, scene "readme"):
+# the tutorial's mid/quote pair next to the two built-in strategies.
+[engine]
+processes = [
+  "mid:Mid",
+  "quote:Quote",
+  "tribulnation.strategies.dca:Dca",
+  "tribulnation.strategies.spread_watch:SpreadWatch",
+]
+
+[[tasks]]
+process = "quote"
+id      = "btc"
+args    = { market = "sim:perp:BTC" }
+
+[[tasks]]
+process = "dca"
+id      = "btc"
+args    = { market = "sim:perp:BTC", amount = "500", every = 5 }
+
+[[tasks]]
+process = "spread-watch"
+id      = "eth"
+args    = { market = "sim:perp:ETH", log_every = 5 }
+
+[sim.assets.BTC]
+price = "60000"
+
+[sim.assets.ETH]
+price = "3000"
+
+[sim.accounts.sim.markets.BTC]
+asset = "BTC"
+
+[sim.accounts.sim.markets.ETH]
+asset = "ETH"
