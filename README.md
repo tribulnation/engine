@@ -1,8 +1,20 @@
-# Trading Engine
+# Tribulnation Engine
 
-> Run trading strategies as supervised tasks, with typed dependencies between them, restart policies, per-task logs and a live dashboard.
+[![PyPI](https://img.shields.io/pypi/v/tribulnation-engine.svg)](https://pypi.org/project/tribulnation-engine/)
+[![Python](https://img.shields.io/badge/python-%3E%3D3.12-blue)](https://pypi.org/project/tribulnation-engine/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/tribulnation/engine/blob/main/LICENSE)
+[![Check](https://github.com/tribulnation/engine/actions/workflows/check.yml/badge.svg)](https://github.com/tribulnation/engine/actions/workflows/check.yml)
 
-A **process** is a class you write; a **task** is one running instance of it, keyed by `process/id` (for example `maker/btc`). Tasks declare what they require from each other, and the engine starts, waits for, stops and restarts them accordingly. Venue access goes through the [Tribulnation SDK](https://github.com/tribulnation/sdk) gateway.
+Write a trading strategy as a small Python class, rehearse it on a simulator, then run it live across exchanges, with a dashboard.
+
+## Why use it
+
+- **🧩 Strategies are small classes.** Params are a Pydantic model, State shows live on the dashboard, and the engine schedules your loops and handlers. The built-in DCA strategy is under 90 lines.
+- **🧪 Rehearse before you risk money.** `tn engine sim` runs the same code against a simulated venue, with scheduled faults: rejected orders, outages, price jumps.
+- **🔁 Supervised, not babysat.** Restart policies, clean shutdown hooks, and dependencies between tasks: the engine starts what a task needs and stops it when nothing does.
+- **📊 A live dashboard.** Each task's State, logs, attempts and metrics, plus a form to start tasks with a market picker.
+- **🌐 20 venues through the Tribulnation SDK.** Moving a strategy to another exchange means changing its market ID.
+- **📦 Built-in strategies.** `pip install 'tribulnation-engine[strategies]'` adds DCA and a spread watcher, each short enough to read in one go.
 
 ## Install
 
@@ -22,34 +34,26 @@ tn engine start -v        # gateway + manager, dashboard on http://localhost:312
 tn engine task start depth-listener btc -p market=hl::BTC
 ```
 
-A process:
+A process that reads a market's order book every second and logs its mid price. The [tutorial](docs/tutorial/index.md) builds it up step by step:
 
 ```python
-from tribulnation.engine import BaseParams, Handle, Process, RestartPolicy, State
+"""Tutorial step 1: log a market's mid price."""
 
-from .hedger import Hedger
-
-
-class MakerParams(BaseParams):
-  market: str
-  hedger: str = 'btc'
+from tribulnation.engine import BaseParams, Process
 
 
-class Maker(Process[MakerParams]):
-  restart = RestartPolicy(on='error', delay=5.0)
-  quoting = State[bool](False)
+class Mid(Process[BaseParams]):
+  """Read one market's order book every second and log its mid price."""
 
-  @Handle.require(Hedger, when=Hedger.connected)
-  def hedger(self) -> str:
-    return self.params.hedger
+  async def setup(self):
+    self.market = await self.sdk.market('sim:perp:BTC')
 
-  async def run(self):
-    market = await self.sdk.market(self.params.market)
-    position = self.hedger.get(Hedger.position, max_age=60)
-    ...
+  @Process.loop(every=1.0)
+  async def update(self):
+    book = await self.market.depth(levels=1)
+    mid = (book.best_bid.price + book.best_ask.price) / 2
+    self.log.info('mid %s', mid)
 ```
-
-Starting `maker/btc` starts `hedger/btc` first, waits until it is `connected`, and ends the Maker's attempt if the Hedger stops holding. Read more in the [Quickstart](docs/quickstart.md).
 
 ## Documentation
 
