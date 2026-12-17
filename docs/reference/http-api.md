@@ -55,6 +55,8 @@ With the `mcp` extra (`pip install "tribulnation-engine[mcp]"`), the manager ser
 - **Read tools**: `get_health`, `list_stacks`, `get_stack`, `get_stack_audit`, `list_stack_kinds`, `list_tasks`, `list_task_history`, `get_task`, `get_task_logs` (`limit` defaults to 100), `get_task_attempts`, `list_processes`, `list_market_accounts`, `get_market_listing`, `list_assets`, `get_asset`, `get_metrics`, `get_metrics_badge`, `get_metrics_history`.
 - **Stack writes** (`trade`): `put_stack`, `pause_stack`, `resume_stack`, `delete_stack`, `pause_all`, `resume_all`. As over HTTP, a call without `confirm` returns the plan and its token, and a call with `confirm` applies it. Actions are attributed to `mcp:<X-TN-Actor>` (`mcp:local` without it).
 
+A tool takes only the arguments its input schema lists; any other is refused with `422`. A path argument (a stack's `name`, a task's `process` and `id`) is one escaped path segment: a value with `/`, an empty one, `.` or `..` is refused.
+
 `tools/list` leaves out the tools the caller's scopes don't reach. Code loading, raw task control and the sim panel have no tools. Requests must carry a loopback `Host` (`localhost`, `127.0.0.1` or `[::1]`), so a proxy forwards to the engine as `localhost`. Add the engine to Claude Code with `claude mcp add --transport http engine http://localhost:3121/mcp`.
 
 ## Tasks

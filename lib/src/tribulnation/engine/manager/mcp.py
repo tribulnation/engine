@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 import asyncio
 import json
+from urllib.parse import quote
 
 from typing_extensions import Any
 
@@ -225,6 +226,16 @@ def input_schema(openapi: Mapping[str, Any], tool: Tool, /) -> dict[str, Any]:
   return local_refs(schema)
 
 
+def path_segment(value: Any, /) -> str | None:
+  """`value` as one escaped path segment; None if it is not a plain name.
+
+  A `/`, an empty value, `.` or `..` would move the request to another route."""
+  text = str(value)
+  if not text or '/' in text or text in ('.', '..'):
+    return None
+  return quote(text, safe='')
+
+
 def description(tool: Tool, /) -> str:
   """The tool's text: what it does, then how to use it safely."""
   return f'{tool.description} {PLAN_NOTE if tool.writes else DATA_NOTE}'
@@ -342,10 +353,17 @@ class McpEndpoint:
     path = tool.path
     query: dict[str, Any] = {}
     body = arguments.pop('body', None)
+    known = input_schema(self.app.openapi(), tool)['properties']
+    unknown = sorted(set(arguments) - set(known))
+    if unknown:
+      return 422, {'detail': f'Unknown arguments for {tool.name}: {", ".join(unknown)}'}
     for name, value in arguments.items():
       if '{' + name + '}' in path:
-        path = path.replace('{' + name + '}', str(value))
-      elif name not in HIDDEN_PARAMS and value is not None:
+        segment = path_segment(value)
+        if segment is None:
+          return 422, {'detail': f'{name} must be a name, not {value!r}'}
+        path = path.replace('{' + name + '}', segment)
+      elif value is not None:
         query[name] = value
     if '{' in path:
       return 422, {'detail': f'Missing path parameters for {tool.name}: {path}'}
