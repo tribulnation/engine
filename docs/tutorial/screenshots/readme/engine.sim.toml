@@ -34,3 +34,9 @@ asset = "BTC"
 
 [sim.accounts.sim.markets.ETH]
 asset = "ETH"
+
+# dca builds a long BTC position on purpose, so the default "net exposure settles"
+# check (one group per asset, target 0) would fail and badge the Sim tab. Naming
+# only ETH replaces the default groups and leaves BTC out of that check.
+[sim.checks.groups.ETH]
+markets = { "sim:perp:ETH" = "1" }
