@@ -6,6 +6,7 @@ import asyncio
 
 from fastapi import (
   APIRouter,
+  Depends,
   FastAPI,
   HTTPException,
   Query,
@@ -24,6 +25,7 @@ from tribulnation.engine.runtime import ControlAction, Key, LogEntry
 from .http import control_errors, market_errors, task_targets
 from .manager import Manager
 from .metrics_api import metrics_router
+from .scopes import check_scope
 from .stack_api import stack_router, stacks_event
 from .assets import SEARCH_LIMIT, AssetEntry
 from .listings import MarketCatalogue
@@ -82,7 +84,7 @@ def manager_api(
   app = FastAPI()
   configured = {} if manager.config is None else manager.config.accounts
   listings = MarketCatalogue(sdk_accounts(configured)) if markets is None else markets
-  router = APIRouter(prefix='/api')
+  router = APIRouter(prefix='/api', dependencies=[Depends(check_scope)])
   subscribers: dict[asyncio.Queue[Event], WebSocket] = {}
 
   def processes() -> list[ProcessData]:
