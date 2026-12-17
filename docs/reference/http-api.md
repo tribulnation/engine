@@ -48,6 +48,15 @@ An authenticating proxy, such as a node's front door, passes the scopes it verif
 
 Anything else gets `403` naming the scope it needs (a websocket is closed with `1008`). A request without the header reaches every route, as before, so the proxy must be the only way in from outside the host. Each route's scope is listed in `tribulnation.engine.manager.scopes.SCOPES`.
 
+## MCP
+
+With the `mcp` extra (`pip install "tribulnation-engine[mcp]"`), the manager serves MCP at `/mcp`: streamable HTTP, stateless, JSON responses. Without it, `/mcp` answers `501`. Each tool wraps one route above and sends it the caller's `X-TN-Scopes`, so a tool reaches what its route reaches, with the route's errors and JSON:
+
+- **Read tools**: `get_health`, `list_stacks`, `get_stack`, `get_stack_audit`, `list_stack_kinds`, `list_tasks`, `list_task_history`, `get_task`, `get_task_logs` (`limit` defaults to 100), `get_task_attempts`, `list_processes`, `list_market_accounts`, `get_market_listing`, `list_assets`, `get_asset`, `get_metrics`, `get_metrics_badge`, `get_metrics_history`.
+- **Stack writes** (`trade`): `put_stack`, `pause_stack`, `resume_stack`, `delete_stack`, `pause_all`, `resume_all`. As over HTTP, a call without `confirm` returns the plan and its token, and a call with `confirm` applies it. Actions are attributed to `mcp:<X-TN-Actor>` (`mcp:local` without it).
+
+`tools/list` leaves out the tools the caller's scopes don't reach. Code loading, raw task control and the sim panel have no tools. Requests must carry a loopback `Host` (`localhost`, `127.0.0.1` or `[::1]`), so a proxy forwards to the engine as `localhost`. Add the engine to Claude Code with `claude mcp add --transport http engine http://localhost:3121/mcp`.
+
 ## Tasks
 
 A task is `{process, id, key, status, params, start, attempt, stop_reason, error, traceback, started_at, stopped_at}`. `start` counts the key's starts across manager restarts; `attempt` counts attempts within the current start. Live tasks also carry `states`, `targets` (the tasks their requirements resolve to) and, with workers, `worker`. Long values arrive as a preview with `truncated: true`.

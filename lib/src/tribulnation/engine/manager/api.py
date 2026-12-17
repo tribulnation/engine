@@ -15,6 +15,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
 from pydantic_core import to_jsonable_python
 
 from tribulnation.engine.analysis.graph import colocation_groups
@@ -24,6 +25,7 @@ from tribulnation.engine.runtime import ControlAction, Key, LogEntry
 
 from .http import control_errors, market_errors, task_targets
 from .manager import Manager
+from .mcp import McpEndpoint
 from .metrics_api import metrics_router
 from .scopes import check_scope
 from .stack_api import stack_router, stacks_event
@@ -339,6 +341,9 @@ def manager_api(
   if sim is not None:
     router.include_router(sim, prefix='/sim')
   app.include_router(router)
+  app.router.routes.append(
+    Route('/mcp', McpEndpoint(app), methods=['GET', 'POST', 'DELETE'])
+  )
   if UI_DIR.exists():
     app.mount('/', StaticFiles(directory=UI_DIR, html=True), name='ui')
   return app

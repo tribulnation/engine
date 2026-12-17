@@ -41,10 +41,15 @@ engine = "tribulnation.engine.cli:app"
 
 [project.optional-dependencies]
 test = [
+  "mcp>=2.3,<3",
   "pytest",
   "pytest-asyncio",
   "pytest-xdist",
   "pyyaml",
+]
+# The MCP endpoint at /mcp (`manager/mcp.py`); without it /mcp answers 501.
+mcp = [
+  "mcp>=2.3,<3",
 ]
 uvloop = [
   "uvloop>=0.19; sys_platform != 'win32'",
