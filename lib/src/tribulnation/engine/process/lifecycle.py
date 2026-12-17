@@ -1,9 +1,18 @@
 """Task lifecycle values and the control plane interface (docs: concepts/supervision.md#statuses)."""
 
-from typing_extensions import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
+from typing_extensions import (
+  TYPE_CHECKING,
+  Any,
+  Callable,
+  Generic,
+  Literal,
+  Protocol,
+  TypeVar,
+)
 from dataclasses import dataclass
 from datetime import datetime
 import math
+import random
 
 if TYPE_CHECKING:
   from .process import BaseParams, Process
@@ -201,6 +210,10 @@ class RestartPolicy:
   """Cap on the backed-off delay; `None` for no cap."""
   reset_after: float = 60.0
   """Seconds an attempt must run before ending for the backoff to reset."""
+  jitter: float = 0.0
+  """Fraction the delay is spread by at random, each way: `0.5` waits 50-150% of it, so
+  tasks that fail together (one dropped venue socket) don't all restart together.
+  `0` keeps the delay exact."""
 
   def __post_init__(self):
     if not (math.isfinite(self.delay) and self.delay >= 0):
@@ -215,22 +228,36 @@ class RestartPolicy:
       raise ValueError('max_delay must be finite and at least delay')
     if not (math.isfinite(self.reset_after) and self.reset_after >= 0):
       raise ValueError('reset_after must be finite and non-negative')
+    if not (math.isfinite(self.jitter) and 0 <= self.jitter < 1):
+      raise ValueError('jitter must be at least 0 and below 1')
 
-  def delay_before(self, consecutive: int, /) -> float:
-    """Seconds to wait before the `consecutive`-th consecutive policy-driven attempt (from 1)."""
+  def delay_before(
+    self,
+    consecutive: int,
+    /,
+    *,
+    uniform: Callable[[float, float], float] = random.uniform,
+  ) -> float:
+    """Seconds to wait before the `consecutive`-th consecutive policy-driven attempt (from 1).
+
+    The backed-off delay, capped at `max_delay`, then spread by `jitter`.
+    """
     delay = self.delay * self.backoff ** max(consecutive - 1, 0)
     if self.max_delay is not None:
       delay = min(delay, self.max_delay)
+    if self.jitter:
+      delay *= uniform(1 - self.jitter, 1 + self.jitter)
     return delay
 
   @property
   def longest_delay(self) -> float:
-    """The longest delay the policy can wait: `max_delay`, else `delay`.
+    """The longest delay the policy can wait: `max_delay`, else `delay`, plus `jitter`.
 
     With an uncapped backoff the wait can exceed this; a dependent that outwaits
     a target's auto-stop grace re-plans and auto-starts it on its next attempt.
     """
-    return self.max_delay if self.max_delay is not None else self.delay
+    longest = self.max_delay if self.max_delay is not None else self.delay
+    return longest * (1 + self.jitter)
 
 
 @dataclass(frozen=True, kw_only=True)
