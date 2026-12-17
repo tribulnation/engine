@@ -44,12 +44,12 @@ An authenticating proxy, such as a node's front door, passes the scopes it verif
 | Scope | Reaches |
 | --- | --- |
 | `read` | Every `GET` route and the websockets |
-| `trade` | What `read` reaches, plus the stack writes (`PUT`, `DELETE /api/stacks/{name}`, `.../pause`, `.../resume`, `pause-all`, `resume-all`; a stack of raw `tasks` and a delete with `?release=true` included) and the direct task controls (`POST T`, `POST T/restart`, `DELETE T`) |
+| `trade` | What `read` reaches, plus the stack writes (`PUT`, `DELETE /api/stacks/{name}`, `.../pause`, `.../resume`, `pause-all`, `resume-all`; a stack of raw `tasks` and a delete with `?release=true` included) and the direct task controls (`POST T`, `POST T/restart`, `DELETE T` without `purge`) |
 | none | `POST /api/processes`, `DELETE T/logs`, `/api/debug/memory` and `/api/sim/*`, whatever the scopes |
 
 Anything else gets `403` naming the scope it needs (a websocket is closed with `1008`). A request without the header reaches every route, as before, so the proxy must be the only way in from outside the host. Each route's scope is listed in `tribulnation.engine.manager.scopes.SCOPES`.
 
-The proxy also passes the caller's identity in `X-TN-Actor`. Direct task controls skip a stack's plan and confirm, so each one, refused ones included, is kept in the task's audit (`GET T/audit`): its `actor`, the `X-TN-Actor` it came with (`door`, `null` for a local caller), its params and any refusal. The audit stays after the task, its logs and a purge.
+The proxy also passes the caller's identity in `X-TN-Actor`, after dropping any copy the client sent; the engine reads it only on requests that carry `X-TN-Scopes`. Direct task controls skip a stack's plan and confirm, so each one that reaches its route is kept in the task's audit (`GET T/audit`), recorded before it runs: its `actor`, the `X-TN-Actor` it came with (`door`, `null` for a local caller), its params (by size only past 4 KB), and its `outcome` (`done`, `refused` with its `error`, or `pending` if the engine stopped meanwhile). A scope or validation refusal (`403`, `422`) is not kept. The audit stays after the task, its logs and a purge, and keeps the newest 20,000 entries. Through a front door the task log names the actor as `<actor> via <X-TN-Actor>`, and `?purge=true`, which deletes the task's logs, is refused with `403`.
 
 ## MCP
 

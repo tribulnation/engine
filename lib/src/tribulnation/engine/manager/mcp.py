@@ -131,7 +131,7 @@ TOOLS = [
     'stop_task',
     'DELETE',
     '/api/task/{process}/{id}',
-    'Stop a task and what requires it; `purge` also deletes its stored record.',
+    'Stop a task and what requires it.',
     direct=True,
   ),
   Tool(
@@ -195,8 +195,9 @@ TOOLS = [
 ]
 """Every tool. None points at a route whose scope is `never` (a test checks)."""
 
-HIDDEN_PARAMS = frozenset({'actor'})
-"""Route parameters the wrapper fills itself."""
+HIDDEN_PARAMS = frozenset({'actor', 'purge'})
+"""Route parameters tools don't take: `actor`, which the wrapper fills, and `purge`,
+which deletes a task's logs and stays with local callers."""
 
 
 def reach(headers: Mapping[str, str]) -> frozenset[str] | None:
@@ -354,8 +355,9 @@ class McpEndpoint:
     server = Server(
       'tribulnation-engine',
       instructions=(
-        'Tools wrap the engine HTTP API. The unit is the stack. Every change is two calls: '
+        'Tools wrap the engine HTTP API. The unit is the stack. Every stack change is two calls: '
         'without `confirm` for the plan, then with `confirm` set to its token once the user agreed. '
+        'start_task, restart_task and stop_task act at once, with no plan: ask the user first. '
         'To stop trading fast: pause_all, then pause_all with its token.'
       ),
       on_list_tools=list_tools,

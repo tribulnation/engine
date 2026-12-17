@@ -10,6 +10,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from tribulnation.engine.manager import Manager, Store
+from tribulnation.engine.manager import task_audit
 from tribulnation.engine.manager.api import manager_api
 from tribulnation.engine.manager.scopes import NEVER_PREFIXES, SCOPES, route_scope
 from tribulnation.engine.process import BaseParams, Process
@@ -122,35 +123,70 @@ async def test_trade_reaches_direct_task_controls(client: AsyncClient):
   assert refused.status_code == 403
   assert refused.json()['detail'] == "This route needs the 'trade' scope."
   started = await client.post(
-    '/api/task/idle/a?actor=bot', json={'params': {'market': 'x'}}, headers=trade
+    '/api/task/idle/a?actor=runtime', json={'params': {'market': 'x'}}, headers=trade
   )
   assert started.status_code == 201, started.text
   restarted = await client.post('/api/task/idle/a/restart', json={}, headers=trade)
   assert restarted.status_code == 200, restarted.text
-  stopped = await client.delete('/api/task/idle/a?purge=true', headers=trade)
-  assert stopped.status_code == 204
+  purge = await client.delete('/api/task/idle/a?purge=true', headers=trade)
+  assert purge.status_code == 403
+  assert (await client.delete('/api/task/idle/a', headers=trade)).status_code == 204
   audit = (await client.get('/api/task/idle/a/audit', headers=read)).json()
-  assert [(e['action'], e['actor'], e['door']) for e in audit] == [
-    ('stop', 'api', 'node:alice'),
-    ('restart', 'api', 'node:alice'),
-    ('start', 'bot', 'node:alice'),
+  assert [(e['action'], e['actor'], e['door'], e['outcome']) for e in audit] == [
+    ('stop', 'api', 'node:alice', 'done'),
+    ('stop', 'api', 'node:alice', 'refused'),
+    ('restart', 'api', 'node:alice', 'done'),
+    ('start', 'runtime', 'node:alice', 'done'),
   ]
-  assert audit[0]['params'] == {'purge': True}
-  assert audit[1]['params'] is None
-  assert audit[2]['params'] == {'market': 'x'}
-  assert all(e['error'] is None for e in audit)
+  assert audit[1]['params'] == {'purge': True}
+  assert audit[1]['error'] == 'purge is not reachable through a front door.'
+  assert audit[2]['params'] is None
+  assert audit[3]['params'] == {'market': 'x'}
+  logs = (await client.get('/api/task/idle/a/logs', headers=read)).json()
+  assert any('by runtime via node:alice' in row['msg'] for row in logs)
 
 
 @pytest.mark.asyncio
 async def test_the_audit_keeps_refused_and_local_actions(client: AsyncClient):
-  missing = await client.post('/api/task/nope/a', json={'params': {}})
+  forged = {'X-TN-Actor': 'node:alice'}
+  missing = await client.post('/api/task/nope/a', json={'params': {}}, headers=forged)
   assert missing.status_code == 404
   unknown = await client.delete('/api/task/nope/a')
   assert unknown.status_code == 404
+  big = {'params': {'blob': 'x' * 10_000}}
+  assert (await client.post('/api/task/nope/a', json=big)).status_code == 404
   audit = (await client.get('/api/task/nope/a/audit')).json()
-  assert [(e['action'], e['door']) for e in audit] == [('stop', None), ('start', None)]
-  assert audit[0]['error'] == "No process named 'nope'."
-  assert audit[1]['error']
+  assert [(e['action'], e['door'], e['outcome']) for e in audit] == [
+    ('start', None, 'refused'),
+    ('stop', None, 'refused'),
+    ('start', None, 'refused'),
+  ]
+  assert audit[0]['params'] == {'bytes': 10_012}
+  assert audit[1]['error'] == "No process named 'nope'."
+
+
+@pytest.mark.asyncio
+async def test_a_failed_outcome_write_keeps_the_result(
+  client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+  async def broken(*_: Any) -> None:
+    raise RuntimeError('disk full')
+
+  monkeypatch.setattr(task_audit, 'update', broken)
+  started = await client.post('/api/task/idle/a', json={'params': {}})
+  assert started.status_code == 201
+  audit = (await client.get('/api/task/idle/a/audit')).json()
+  assert [e['outcome'] for e in audit] == ['pending']
+
+
+@pytest.mark.asyncio
+async def test_the_audit_keeps_the_newest(
+  client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+  monkeypatch.setattr(task_audit, 'KEEP', 2)
+  for _ in range(3):
+    await client.post('/api/task/nope/a', json={'params': {}})
+  assert len((await client.get('/api/task/nope/a/audit')).json()) == 2
 
 
 @pytest.mark.asyncio

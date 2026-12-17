@@ -2,43 +2,99 @@
 asked for it and with what.
 
 Stack writes have their own audit (`stack_audit`), with their plans. Direct task
-actions skip the plan and confirm, so each one is recorded here, refused ones too,
-and the entries outlive the task and its logs.
+actions skip the plan and confirm, so each one is recorded here as it arrives,
+then updated with how it ended. The entries outlive the task, its logs and a purge;
+the newest `KEEP` are kept.
 """
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
+import json
+import logging
 
 import pydantic
-from fastapi import HTTPException
-from typing_extensions import Any, Literal
+from fastapi import Header, HTTPException
+from typing_extensions import Annotated, Any, Literal
 
+from .scopes import HEADER
 from .store import Store, to_text
 
+logger = logging.getLogger(__name__)
+
 TaskAction = Literal['start', 'restart', 'stop']
+
+KEEP = 20_000
+"""How many entries the audit keeps, newest first."""
+
+PARAMS_LIMIT = 4096
+"""Params larger than this, as JSON, are recorded by size only."""
+
+
+@dataclass(frozen=True)
+class Caller:
+  """Who asks for a direct task action."""
+
+  label: str
+  """The route's `actor`, as the caller named itself."""
+  door: str | None
+  """The caller's identity as a front door verified it; `None` for a local caller."""
+
+  @property
+  def actor(self) -> str:
+    """The actor the runtime and the task log see: the label, plus the door identity
+    when there is one, so a remote caller can't pass as `runtime` or `config`."""
+    return self.label if self.door is None else f'{self.label} via {self.door}'
+
+
+def caller(
+  actor: str = 'api',
+  scopes: Annotated[str | None, Header(alias=HEADER, include_in_schema=False)] = None,
+  door: Annotated[
+    str | None, Header(alias='x-tn-actor', include_in_schema=False)
+  ] = None,
+) -> Caller:
+  """FastAPI dependency: the caller of a task route.
+
+  `X-TN-Actor` counts only with `X-TN-Scopes`, which only a front door sets (after
+  dropping any copies the client sent); a local caller's copy is ignored.
+  """
+  if scopes is None:
+    return Caller(label=actor, door=None)
+  return Caller(label=actor, door=door or 'unknown')
 
 
 class TaskAuditEntry(pydantic.BaseModel):
   """One direct action on a task."""
 
   ts: datetime
+  """When it was asked for."""
   process: str
   id: str
   action: TaskAction
   actor: str
   """Who the caller said it is (the route's `actor`)."""
   door: str | None = None
-  """The caller's identity as a front door verified it (`X-TN-Actor`); `None` for a
-  local caller."""
+  """The caller's identity as a front door verified it; `None` for a local caller."""
   params: dict[str, Any] | None = None
   """What the action was given: a start's or restart's params (`None` keeps the
-  current ones), a stop's `purge`."""
+  current ones), a stop's `purge`. Over `PARAMS_LIMIT`: `{"bytes": <size>}`."""
+  outcome: Literal['pending', 'done', 'refused'] = 'pending'
+  """`pending` until the action ends; it stays so if the engine stopped meanwhile."""
   error: str | None = None
   """Why the action was refused, if it was."""
 
 
 entry_adapter = pydantic.TypeAdapter(TaskAuditEntry)
+
+
+def bounded(params: dict[str, Any] | None, /) -> dict[str, Any] | None:
+  """`params`, or only their size if they are over `PARAMS_LIMIT`."""
+  if params is None:
+    return None
+  size = len(json.dumps(params, default=str))
+  return params if size <= PARAMS_LIMIT else {'bytes': size}
 
 
 @asynccontextmanager
@@ -47,29 +103,39 @@ async def audited(
   process: str,
   id: str,
   action: TaskAction,
+  who: Caller,
   /,
   *,
-  actor: str,
-  door: str | None,
   params: dict[str, Any] | None,
 ) -> AsyncIterator[None]:
-  """Record the action done inside, after it, with why it was refused if it raised."""
+  """Record the action before it runs, and its outcome after.
+
+  The first write fails closed: without its record, the action doesn't run. A
+  failed outcome write is logged and never replaces the action's own result.
+  """
   entry = TaskAuditEntry(
     ts=datetime.now(timezone.utc),
     process=process,
     id=id,
     action=action,
-    actor=actor,
-    door=door,
-    params=params,
+    actor=who.label,
+    door=who.door,
+    params=bounded(params),
   )
+  row = await insert(store, entry)
   try:
     yield
+    entry.outcome = 'done'
   except BaseException as exc:
-    entry.error = refusal(exc)
+    entry.outcome, entry.error = 'refused', refusal(exc)
     raise
   finally:
-    await record(store, entry)
+    try:
+      await update(store, row, entry)
+    except Exception:
+      logger.exception(
+        'task audit: outcome of %s %s/%s not recorded', action, process, id
+      )
 
 
 def refusal(exc: BaseException, /) -> str:
@@ -82,9 +148,9 @@ def refusal(exc: BaseException, /) -> str:
   return type(exc).__name__
 
 
-async def record(store: Store, entry: TaskAuditEntry, /):
-  """Append an audit entry."""
-  await store.conn.execute(
+async def insert(store: Store, entry: TaskAuditEntry, /) -> int:
+  """Append an entry, drop those past `KEEP`, and return its row id."""
+  cur = await store.conn.execute(
     'INSERT INTO task_audit (process, task_id, ts, actor, action, entry) '
     'VALUES (?, ?, ?, ?, ?, ?)',
     (
@@ -95,6 +161,19 @@ async def record(store: Store, entry: TaskAuditEntry, /):
       entry.action,
       entry_adapter.dump_json(entry).decode(),
     ),
+  )
+  row = cur.lastrowid
+  assert row is not None
+  await store.conn.execute('DELETE FROM task_audit WHERE id <= ?', (row - KEEP,))
+  await store.conn.commit()
+  return row
+
+
+async def update(store: Store, row: int, entry: TaskAuditEntry, /):
+  """Store an entry's outcome."""
+  await store.conn.execute(
+    'UPDATE task_audit SET entry=? WHERE id=?',
+    (entry_adapter.dump_json(entry).decode(), row),
   )
   await store.conn.commit()
 

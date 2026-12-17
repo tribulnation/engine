@@ -8,7 +8,6 @@ from fastapi import (
   APIRouter,
   Depends,
   FastAPI,
-  Header,
   HTTPException,
   Query,
   WebSocket,
@@ -30,7 +29,7 @@ from .mcp import McpEndpoint
 from .metrics_api import metrics_router
 from .scopes import check_scope
 from .stack_api import stack_router, stacks_event
-from .task_audit import TaskAuditEntry, audited, entries
+from .task_audit import Caller, TaskAuditEntry, audited, caller, entries
 from .assets import SEARCH_LIMIT, AssetEntry
 from .listings import MarketCatalogue
 from .markets import MarketAccount, MarketListing, sdk_accounts
@@ -66,10 +65,6 @@ from .wire import (
 )
 
 UI_DIR = Path(__file__).parent.parent / 'ui'
-
-
-DoorActor = Annotated[str | None, Header(alias='x-tn-actor', include_in_schema=False)]
-"""The caller's identity as a front door verified it; recorded in the task audit."""
 
 
 def manager_api(
@@ -319,32 +314,26 @@ def manager_api(
   async def start_task(
     process: str,
     id: str,
+    who: Annotated[Caller, Depends(caller)],
     req: StartTaskReq | None = None,
-    actor: str = 'api',
-    door: DoorActor = None,
   ) -> TaskData:
     params = {} if req is None else req.params
-    async with audited(
-      manager.store, process, id, 'start', actor=actor, door=door, params=params
-    ):
+    async with audited(manager.store, process, id, 'start', who, params=params):
       with control_errors():
-        info = await manager.start(process, id, params, actor=actor)
+        info = await manager.start(process, id, params, actor=who.actor)
     return live(info)
 
   @router.post('/task/{process}/{id}/restart', response_model=TaskData)
   async def restart_task(
     process: str,
     id: str,
+    who: Annotated[Caller, Depends(caller)],
     req: RestartTaskReq | None = None,
-    actor: str = 'api',
-    door: DoorActor = None,
   ) -> TaskData:
     params = None if req is None else req.params
-    async with audited(
-      manager.store, process, id, 'restart', actor=actor, door=door, params=params
-    ):
+    async with audited(manager.store, process, id, 'restart', who, params=params):
       with control_errors():
-        info = await manager.restart(process, id, params, actor=actor)
+        info = await manager.restart(process, id, params, actor=who.actor)
     return live(info)
 
   @router.delete('/task/{process}/{id}/logs', status_code=204)
@@ -356,21 +345,19 @@ def manager_api(
   async def stop_task(
     process: str,
     id: str,
+    who: Annotated[Caller, Depends(caller)],
     purge: bool = False,
-    actor: str = 'api',
-    door: DoorActor = None,
   ):
     async with audited(
-      manager.store,
-      process,
-      id,
-      'stop',
-      actor=actor,
-      door=door,
-      params={'purge': purge},
+      manager.store, process, id, 'stop', who, params={'purge': purge}
     ):
+      if purge and who.door is not None:
+        # A purge deletes the task's logs, like `DELETE T/logs`: local callers only.
+        raise HTTPException(
+          status_code=403, detail='purge is not reachable through a front door.'
+        )
       if process in manager.processes:
-        await manager.stop(process, id, actor=actor)
+        await manager.stop(process, id, actor=who.actor)
       elif not purge:
         raise HTTPException(status_code=404, detail=f'No process named {process!r}.')
       if purge:
