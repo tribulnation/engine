@@ -102,13 +102,62 @@ async def test_trade_reaches_reads_and_stack_writes(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_trade_reaches_raw_stacks_and_release(client: AsyncClient):
+  trade = {'X-TN-Scopes': 'trade'}
+  spec = {'tasks': [{'process': 'idle', 'id': 'a', 'params': {}}]}
+  plan = (await client.put('/api/stacks/x', json=spec, headers=trade)).json()['plan']
+  token = plan['token']
+  applied = await client.put(f'/api/stacks/x?confirm={token}', json=spec, headers=trade)
+  assert applied.status_code == 200, applied.text
+  release = await client.delete('/api/stacks/x?release=true', headers=trade)
+  assert release.status_code == 200, release.text
+  assert release.json()['plan']['token']
+
+
+@pytest.mark.asyncio
+async def test_trade_reaches_direct_task_controls(client: AsyncClient):
+  read = {'X-TN-Scopes': 'read'}
+  trade = {'X-TN-Scopes': 'trade', 'X-TN-Actor': 'node:alice'}
+  refused = await client.post('/api/task/idle/a', json={'params': {}}, headers=read)
+  assert refused.status_code == 403
+  assert refused.json()['detail'] == "This route needs the 'trade' scope."
+  started = await client.post(
+    '/api/task/idle/a?actor=bot', json={'params': {'market': 'x'}}, headers=trade
+  )
+  assert started.status_code == 201, started.text
+  restarted = await client.post('/api/task/idle/a/restart', json={}, headers=trade)
+  assert restarted.status_code == 200, restarted.text
+  stopped = await client.delete('/api/task/idle/a?purge=true', headers=trade)
+  assert stopped.status_code == 204
+  audit = (await client.get('/api/task/idle/a/audit', headers=read)).json()
+  assert [(e['action'], e['actor'], e['door']) for e in audit] == [
+    ('stop', 'api', 'node:alice'),
+    ('restart', 'api', 'node:alice'),
+    ('start', 'bot', 'node:alice'),
+  ]
+  assert audit[0]['params'] == {'purge': True}
+  assert audit[1]['params'] is None
+  assert audit[2]['params'] == {'market': 'x'}
+  assert all(e['error'] is None for e in audit)
+
+
+@pytest.mark.asyncio
+async def test_the_audit_keeps_refused_and_local_actions(client: AsyncClient):
+  missing = await client.post('/api/task/nope/a', json={'params': {}})
+  assert missing.status_code == 404
+  unknown = await client.delete('/api/task/nope/a')
+  assert unknown.status_code == 404
+  audit = (await client.get('/api/task/nope/a/audit')).json()
+  assert [(e['action'], e['door']) for e in audit] == [('stop', None), ('start', None)]
+  assert audit[0]['error'] == "No process named 'nope'."
+  assert audit[1]['error']
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
   ('method', 'path'),
   [
     ('POST', '/api/processes'),
-    ('POST', '/api/task/idle/a'),
-    ('POST', '/api/task/idle/a/restart'),
-    ('DELETE', '/api/task/idle/a'),
     ('DELETE', '/api/task/idle/a/logs'),
     ('GET', '/api/debug/memory'),
   ],

@@ -24,6 +24,7 @@ The manager serves JSON under `/api` on its port (`http://localhost:3121` by def
 | Tasks | `GET /api/tasks`, `/api/tasks/history` | Active tasks; stored tasks |
 | | `GET`, `POST`, `DELETE T` | Get; start with `{"params": {...}}`; stop (`?purge=true` also deletes history) |
 | | `POST T/restart` | Restart with new params, or the current ones |
+| | `GET T/audit` | Direct starts, restarts and stops of the task: who, when, with what |
 | Logs | `GET`, `DELETE T/logs`; `GET T/attempts` | Log rows, paged; clear logs; every attempt |
 | Stacks | `GET /api/stacks[/{name}]`, `GET .../audit` | State and drift; who changed it |
 | | `PUT`, `DELETE /api/stacks/{name}`, `POST .../pause`, `.../resume` | A plan; with `?confirm=<token>`, carry it out (see [Stacks](../concepts/stacks.md)) |
@@ -43,21 +44,26 @@ An authenticating proxy, such as a node's front door, passes the scopes it verif
 | Scope | Reaches |
 | --- | --- |
 | `read` | Every `GET` route and the websockets |
-| `trade` | What `read` reaches, plus the stack writes: `PUT`, `DELETE /api/stacks/{name}`, `.../pause`, `.../resume`, `pause-all`, `resume-all` |
-| none | `POST /api/processes`, the raw task controls (`POST T`, `POST T/restart`, `DELETE T`, `DELETE T/logs`), `/api/debug/memory` and `/api/sim/*`, whatever the scopes |
+| `trade` | What `read` reaches, plus the stack writes (`PUT`, `DELETE /api/stacks/{name}`, `.../pause`, `.../resume`, `pause-all`, `resume-all`; a stack of raw `tasks` and a delete with `?release=true` included) and the direct task controls (`POST T`, `POST T/restart`, `DELETE T`) |
+| none | `POST /api/processes`, `DELETE T/logs`, `/api/debug/memory` and `/api/sim/*`, whatever the scopes |
 
 Anything else gets `403` naming the scope it needs (a websocket is closed with `1008`). A request without the header reaches every route, as before, so the proxy must be the only way in from outside the host. Each route's scope is listed in `tribulnation.engine.manager.scopes.SCOPES`.
+
+The proxy also passes the caller's identity in `X-TN-Actor`. Direct task controls skip a stack's plan and confirm, so each one, refused ones included, is kept in the task's audit (`GET T/audit`): its `actor`, the `X-TN-Actor` it came with (`door`, `null` for a local caller), its params and any refusal. The audit stays after the task, its logs and a purge.
 
 ## MCP
 
 With the `mcp` extra (`pip install "tribulnation-engine[mcp]"`), the manager serves MCP at `/mcp`: streamable HTTP, stateless, JSON responses. Without it, `/mcp` answers `501`. Each tool wraps one route above and sends it the caller's `X-TN-Scopes`, so a tool reaches what its route reaches, with the route's errors and JSON:
 
-- **Read tools**: `get_health`, `list_stacks`, `get_stack`, `get_stack_audit`, `list_stack_kinds`, `list_tasks`, `list_task_history`, `get_task`, `get_task_logs` (`limit` defaults to 100), `get_task_attempts`, `list_processes`, `list_market_accounts`, `get_market_listing`, `list_assets`, `get_asset`, `get_metrics`, `get_metrics_badge`, `get_metrics_history`.
-- **Stack writes** (`trade`): `put_stack`, `pause_stack`, `resume_stack`, `delete_stack`, `pause_all`, `resume_all`. As over HTTP, a call without `confirm` returns the plan and its token, and a call with `confirm` applies it. Actions are attributed to `mcp:<X-TN-Actor>` (`mcp:local` without it).
+- **Read tools**: `get_health`, `list_stacks`, `get_stack`, `get_stack_audit`, `list_stack_kinds`, `list_tasks`, `list_task_history`, `get_task`, `get_task_logs` (`limit` defaults to 100), `get_task_attempts`, `get_task_audit`, `list_processes`, `list_market_accounts`, `get_market_listing`, `list_assets`, `get_asset`, `get_metrics`, `get_metrics_badge`, `get_metrics_history`.
+- **Stack writes** (`trade`): `put_stack`, `pause_stack`, `resume_stack`, `delete_stack`, `pause_all`, `resume_all`. As over HTTP, a call without `confirm` returns the plan and its token, and a call with `confirm` applies it.
+- **Direct task controls** (`trade`): `start_task`, `restart_task`, `stop_task`. They act at once, as their routes do, and are kept in the task's audit (`get_task_audit`, a read tool).
+
+Actions are attributed to `mcp:<X-TN-Actor>` (`mcp:local` without it).
 
 A tool takes only the arguments its input schema lists; any other is refused with `422`. A path argument (a stack's `name`, a task's `process` and `id`) is one escaped path segment: a value with `/`, an empty one, `.` or `..` is refused.
 
-`tools/list` leaves out the tools the caller's scopes don't reach. Code loading, raw task control and the sim panel have no tools. Requests must carry a loopback `Host` (`localhost`, `127.0.0.1` or `[::1]`), so a proxy forwards to the engine as `localhost`. Add the engine to Claude Code with `claude mcp add --transport http engine http://localhost:3121/mcp`.
+`tools/list` leaves out the tools the caller's scopes don't reach. Code loading, clearing logs, debug and the sim panel have no tools. Requests must carry a loopback `Host` (`localhost`, `127.0.0.1` or `[::1]`), so a proxy forwards to the engine as `localhost`. Add the engine to Claude Code with `claude mcp add --transport http engine http://localhost:3121/mcp`.
 
 ## Tasks
 
@@ -83,7 +89,7 @@ Streams declared with `ui=True` forward their events too: select them on the web
 
 ## Control actions
 
-Every `start`, `auto-start`, `stop`, `auto-stop` and `restart` becomes one line in the task's log, such as `stop maker/btc by api`, and a `control` event; there is no separate control history. Routes that change tasks take `?actor=` (default `api`). The actor is a label, not an identity: a task key for a task acting through `self.tasks`, `cli` and `ui` for `tn engine task` and the dashboard, `config` for `[[tasks]]` at startup, `engine` for a stack re-apply at startup, `runtime` for auto-stops, `stack:<name> by <actor>` for a stack applied, paused, resumed or deleted by `<actor>`, and `sim` for scripted kills.
+Every `start`, `auto-start`, `stop`, `auto-stop` and `restart` becomes one line in the task's log, such as `stop maker/btc by api`, and a `control` event; direct task controls over the API are also kept in the task's audit (see Scopes). Routes that change tasks take `?actor=` (default `api`). The actor is a label, not an identity: a task key for a task acting through `self.tasks`, `cli` and `ui` for `tn engine task` and the dashboard, `config` for `[[tasks]]` at startup, `engine` for a stack re-apply at startup, `runtime` for auto-stops, `stack:<name> by <actor>` for a stack applied, paused, resumed or deleted by `<actor>`, and `sim` for scripted kills.
 
 <!-- next -->
 

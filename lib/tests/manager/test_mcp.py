@@ -144,6 +144,35 @@ async def test_plan_then_confirm_with_the_rest_token(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_direct_task_tools_act_and_are_audited(client: AsyncClient):
+  tools = {
+    t['name']: t for t in (await rpc(client, 'tools/list', scopes='trade'))['tools']
+  }
+  assert {'start_task', 'restart_task', 'stop_task', 'get_task_audit'} <= set(tools)
+  assert 'no plan or confirm' in tools['start_task']['description']
+  read = {t['name'] for t in (await rpc(client, 'tools/list', scopes='read'))['tools']}
+  assert 'start_task' not in read and 'get_task_audit' in read
+  started = await call(
+    client, 'start_task', scopes='trade', process='idle', id='a', body={'params': {}}
+  )
+  assert started['isError'] is False, started
+  stopped = await call(client, 'stop_task', scopes='trade', process='idle', id='a')
+  assert stopped['isError'] is False, stopped
+  audit = await call(client, 'get_task_audit', process='idle', id='a')
+  entries = audit['structuredContent']['result']
+  assert [(e['action'], e['actor']) for e in entries] == [
+    ('stop', 'mcp:local'),
+    ('start', 'mcp:local'),
+  ]
+
+
+@pytest.mark.asyncio
+async def test_delete_stack_takes_release(client: AsyncClient):
+  result = await call(client, 'delete_stack', scopes='trade', name='s', release=True)
+  assert 'Unknown arguments' not in str(result['structuredContent'])
+
+
+@pytest.mark.asyncio
 async def test_logs_default_to_a_small_page(client: AsyncClient):
   result = await call(client, 'get_task_logs', process='idle', id='nope')
   assert result['isError'] is False

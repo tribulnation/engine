@@ -6,6 +6,9 @@ database or one written by the pre-v2 runtime (tasks keyed by `run_id`, with
 attempts per task only; version 2 adds the start number, so `(process, task_id,
 start, attempt)` identifies an attempt across explicit starts. Version 3 adds
 stacks and their audit log; older databases only gain the new tables.
+
+Tables added since (`task_audit`) need no new version: every start creates the
+missing ones, and an older engine opening the database ignores them.
 """
 
 from collections.abc import Mapping
@@ -86,6 +89,19 @@ CREATE TABLE IF NOT EXISTS stack_audit (
 
 CREATE INDEX IF NOT EXISTS idx_stack_audit_stack
     ON stack_audit (stack, id);
+
+CREATE TABLE IF NOT EXISTS task_audit (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    process TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    ts      TEXT NOT NULL,
+    actor   TEXT NOT NULL,
+    action  TEXT NOT NULL,
+    entry   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_task_audit_task
+    ON task_audit (process, task_id, id);
 """
 
 TABLES = {

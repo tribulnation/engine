@@ -3,9 +3,11 @@
 A front door authenticates its caller and passes the scopes it was granted in
 `X-TN-Scopes` (comma-separated: `read`, `trade`, ...), after dropping any copy
 the caller sent. A request with that header reaches only the routes its scopes
-cover: `read` the reads, `trade` the reads and the stack writes, and nothing
-reaches a `never` route (loading code, raw task control, the sim panel). A
-request without the header is a local one and reaches every route, as before.
+cover: `read` the reads; `trade` the reads, the stack writes (a stack of raw
+`tasks` and a delete with `release` included) and direct task starts, restarts
+and stops, each recorded in the task audit. Nothing reaches a `never` route
+(loading code, clearing a task's logs, the sim panel, debug). A request without
+the header is a local one and reaches every route, as before.
 
 Every route has one scope, in `SCOPES`, so REST and anything calling the routes
 in-process (the MCP tools) are checked in this one place.
@@ -40,10 +42,11 @@ SCOPES: dict[tuple[str, str], Scope] = {
   ('GET', '/api/task/{process}/{id}'): 'read',
   ('GET', '/api/task/{process}/{id}/logs'): 'read',
   ('GET', '/api/task/{process}/{id}/attempts'): 'read',
-  ('POST', '/api/task/{process}/{id}'): 'never',
-  ('POST', '/api/task/{process}/{id}/restart'): 'never',
+  ('GET', '/api/task/{process}/{id}/audit'): 'read',
+  ('POST', '/api/task/{process}/{id}'): 'trade',
+  ('POST', '/api/task/{process}/{id}/restart'): 'trade',
   ('DELETE', '/api/task/{process}/{id}/logs'): 'never',
-  ('DELETE', '/api/task/{process}/{id}'): 'never',
+  ('DELETE', '/api/task/{process}/{id}'): 'trade',
   ('GET', '/api/stacks'): 'read',
   ('POST', '/api/stacks/pause-all'): 'trade',
   ('POST', '/api/stacks/resume-all'): 'trade',
