@@ -1,5 +1,5 @@
-// Regenerates the screenshots of the tutorial and of the Metrics concepts page in docs/media/
-// from the real dashboard, with the red markers the pages refer to.
+// Regenerates the screenshots in docs/media/ from the real dashboard: the README's, and the
+// tutorial's and the Metrics concepts page's, with the red markers those pages refer to.
 //
 // Each scene copies one sample project under docs/ to a temporary directory, runs
 // `tn engine sim` there, drives the dashboard with Playwright and saves the PNGs.
@@ -134,6 +134,35 @@ async function untilAttempt(process_, id, attempt, status) {
 const pickerItem = (page, text) => page.locator(`.mp-panel .sl-item:has-text("${text}")`).first()
 
 const scenes = {
+  // README.md: the dashboard with the tutorial's tasks and both built-in strategies
+  // running, no markers, in light and dark for GitHub's two themes. Wider and sharper
+  // than the docs shots: it is the repo's first image.
+  readme: () => withSim('tutorial/screenshots/readme', async (page) => {
+    await page.waitForTimeout(60000)
+    for (const colorScheme of ['light', 'dark']) {
+      const view = await page.context().browser().newPage({ viewport: { width: 1440, height: 720 }, deviceScaleFactor: 2, colorScheme })
+      await view.goto(URL_, { waitUntil: 'networkidle' })
+      await openTask(view, 'dca')
+      await view.locator('.page-title').hover().catch(() => {})
+      await view.waitForTimeout(1500)
+      // Scroll the log so its top row is whole (a half-cut line looks broken),
+      // and end the image below the last whole row, so the bottom one isn't cut either.
+      const height = await view.evaluate(() => {
+        const body = document.querySelector('.log-body')
+        const row = body?.querySelector('.log-row')
+        if (!body || !row) return innerHeight
+        const pad = parseFloat(getComputedStyle(body).paddingTop)
+        const h = row.getBoundingClientRect().height
+        const max = body.scrollHeight - body.clientHeight
+        body.scrollTop = pad + Math.floor((max - pad) / h) * h
+        const whole = [...body.querySelectorAll('.log-row')].map((r) => r.getBoundingClientRect().bottom).filter((b) => b <= innerHeight)
+        return whole.length ? Math.ceil(Math.max(...whole)) + 4 : innerHeight
+      })
+      await view.screenshot({ path: join(OUT, `readme/dashboard-${colorScheme}.png`), clip: { x: 0, y: 0, width: 1440, height } })
+      await view.close()
+    }
+  }),
+
   // first-process.md: the running task (1) and its log (2).
   'first-process': () => withSim('tutorial/src/step1', async (page) => {
     await page.waitForTimeout(8000)

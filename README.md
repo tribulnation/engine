@@ -7,6 +7,11 @@
 
 Write a trading strategy as a small Python class, rehearse it on a simulator, then run it live across exchanges, with a dashboard.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tribulnation/engine/main/docs/media/readme/dashboard-dark.png">
+  <img alt="The engine's dashboard on the simulator: four live tasks, with the built-in DCA strategy selected, showing its params, its next_buy and bought States, and a log of its buys" src="https://raw.githubusercontent.com/tribulnation/engine/main/docs/media/readme/dashboard-light.png">
+</picture>
+
 ## Why use it
 
 - **🧩 Strategies are small classes.** Params are a Pydantic model, State shows live on the dashboard, and the engine schedules your loops and handlers. The built-in DCA strategy is under 90 lines.
