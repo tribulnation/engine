@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Process, ProcessSchema, StackKind } from './types'
 import {
-  canonical, fieldCells, fieldIssue, fieldLabel, fieldPlaceholder, fieldTiers, fieldTip, fieldUnit, formFields, hasIssueAt, initialValues, isSet,
+  canonical, fieldCells, fmtIsoDuration, fmtParams, fieldIssue, fieldLabel, fieldPlaceholder, fieldTiers, fieldTip, fieldUnit, formFields, hasIssueAt, initialValues, isSet,
   isWide, issuePath, issuesByPath, itemNoun, labelText, listItems, noneText, optionLabel,
   codeSpans, displayName, foldLabel, pairLabel, placeholderIsWords, restartSentence, stacksNarrow, zeroNote,
   nestedFields, objectItemFields, ownIssue, pathWords, pruneValues, strayIssues, switchVariant, unfinishedText,
@@ -583,5 +583,23 @@ describe('what a form shows first', () => {
     expect(isWide({ ...f, type: 'market', default: undefined })).toBe(true)
     expect(isWide({ ...f, type: 'exchange', default: undefined })).toBe(false)
     expect(isWide({ ...f, default: 1 })).toBe(false)
+  })
+})
+
+describe('task params', () => {
+  it('shows durations the way people read them', () => {
+    expect(fmtIsoDuration('PT5S')).toBe('5s')
+    expect(fmtIsoDuration('PT1M30S')).toBe('1m 30s')
+    expect(fmtIsoDuration('P1DT2H')).toBe('1d 2h')
+    expect(fmtIsoDuration('PT0.5S')).toBe('0.5s')
+    expect(fmtIsoDuration('sim:perp:BTC')).toBe('sim:perp:BTC')
+    expect(fmtIsoDuration('P')).toBe('P')
+  })
+
+  it('leaves unset params out', () => {
+    expect(fmtParams({ market: 'sim:perp:BTC', every: 'PT5S', max_price: null }))
+      .toBe('market=sim:perp:BTC  every=5s')
+    expect(fmtParams({ max_price: null })).toBe('—')
+    expect(fmtParams(null)).toBe('—')
   })
 })

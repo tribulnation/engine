@@ -51,9 +51,22 @@ export function dur(a: string | null | undefined, b: string | null | undefined):
 
 // ── text ─────────────────────────────────────────────────────────────────────
 
+const ISO_DURATION = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/
+
+/** A pydantic `timedelta` (`PT1M30S`) as `1m 30s`; anything else unchanged. */
+export function fmtIsoDuration(v: string): string {
+  const m = ISO_DURATION.exec(v)
+  if (!m || v === 'P' || v.endsWith('T')) return v
+  const [d, h, min, sec] = m.slice(1).map((x) => Number(x ?? 0))
+  const total = d * 86400 + h * 3600 + min * 60 + sec
+  return total < 60 && !Number.isInteger(total) ? `${total}s` : fmtSeconds(total)
+}
+
+/** The params a task runs with; unset (`None`) ones are left out. */
 export function fmtParams(p: Record<string, unknown> | null | undefined): string {
-  if (!p || Object.keys(p).length === 0) return '—'
-  return Object.entries(p).map(([k, v]) => `${k}=${fmtValue(v)}`).join('  ')
+  const set = Object.entries(p ?? {}).filter(([, v]) => v !== null && v !== undefined)
+  if (set.length === 0) return '—'
+  return set.map(([k, v]) => `${k}=${typeof v === 'string' ? fmtIsoDuration(v) : fmtValue(v)}`).join('  ')
 }
 
 export function fmtValue(v: unknown): string {
