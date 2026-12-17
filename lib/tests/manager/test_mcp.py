@@ -151,6 +151,31 @@ async def test_logs_default_to_a_small_page(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('name', ['../metrics', '..', '.', '', 'a/b', '../../health'])
+async def test_a_path_parameter_stays_in_its_route(client: AsyncClient, name: str):
+  result = await call(client, 'get_stack', scopes='read', name=name)
+  assert result['isError'] is True
+  assert result['structuredContent']['detail'].startswith('name must be a name')
+
+
+@pytest.mark.asyncio
+async def test_a_path_parameter_is_escaped(client: AsyncClient):
+  result = await call(client, 'get_stack', scopes='read', name='%2e%2e?x=1#y')
+  assert result['isError'] is True
+  assert 'metrics' not in result['structuredContent']['detail']
+  assert result['structuredContent']['detail'] != 'name must be a name'
+
+
+@pytest.mark.asyncio
+async def test_unknown_arguments_are_refused(client: AsyncClient):
+  result = await call(client, 'list_stacks', scopes='read', actor='me', limit=1)
+  assert result['isError'] is True
+  assert result['structuredContent']['detail'] == (
+    'Unknown arguments for list_stacks: actor, limit'
+  )
+
+
+@pytest.mark.asyncio
 async def test_unknown_tool(client: AsyncClient):
   result = await call(client, 'load_process', target='x:Y')
   assert result['isError'] is True
