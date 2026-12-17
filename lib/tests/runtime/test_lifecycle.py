@@ -378,6 +378,23 @@ async def test_backoff_delay_sequence():
   assert constant.longest_delay == 5
 
 
+async def test_jitter_spreads_the_delay():
+  """Each wait is the backed-off, capped delay times a factor within 1 ± jitter."""
+  policy = RestartPolicy(on='error', delay=5, backoff=2, max_delay=30, jitter=0.5)
+  bounds: list[tuple[float, float]] = []
+
+  def low(a: float, b: float) -> float:
+    bounds.append((a, b))
+    return a
+
+  assert [policy.delay_before(n, uniform=low) for n in (1, 4)] == [2.5, 15]
+  assert bounds == [(0.5, 1.5), (0.5, 1.5)]
+  assert policy.delay_before(1, uniform=lambda a, b: b) == 7.5
+  assert all(2.5 <= policy.delay_before(1) <= 7.5 for _ in range(200))
+  assert policy.longest_delay == 45
+  assert RestartPolicy(on='error', delay=5).delay_before(1, uniform=low) == 5
+
+
 @pytest.mark.parametrize(
   'kwargs',
   [
@@ -386,6 +403,9 @@ async def test_backoff_delay_sequence():
     {'delay': 2, 'max_delay': 1},
     {'max_delay': float('inf')},
     {'reset_after': -1},
+    {'jitter': -0.1},
+    {'jitter': 1},
+    {'jitter': float('nan')},
   ],
 )
 async def test_backoff_validation(kwargs: dict[str, Any]):
