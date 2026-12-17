@@ -115,7 +115,7 @@ The whole form is built from `MidParams`: a field per param, required ones first
 ![Two running tasks, mid/btc and mid/eth. The selected mid/eth shows its params outlined in red, market=sim:perp:ETH every=5.](../media/tutorial/params.png)
 
 > [!NOTE]
-> The picker over the simulator's markets needs an engine release newer than 0.14.0.
+> The picker over the simulator's markets needs engine 0.14.1 or later.
 
 The terminal does the same:
 
