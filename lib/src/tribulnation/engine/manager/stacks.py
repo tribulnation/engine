@@ -35,6 +35,7 @@ from tribulnation.engine.stacks.planning import (
   confirmed,
   draft,
   finish,
+  same_token,
   token_of,
 )
 
@@ -428,7 +429,7 @@ class Stacks:
     """
     async with self.lock:
       batch = await self.batch(action)
-      if batch['token'] != confirm:
+      if not same_token(batch['token'], confirm):
         raise BatchChanged(batch)
       results: dict[str, ApplyResult] = {}
       for seq, plan in enumerate(batch['plans']):
