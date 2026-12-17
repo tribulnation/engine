@@ -145,7 +145,20 @@ const scenes = {
       await openTask(view, 'dca')
       await view.locator('.page-title').hover().catch(() => {})
       await view.waitForTimeout(1500)
-      await view.screenshot({ path: join(OUT, `readme/dashboard-${colorScheme}.png`) })
+      // Scroll the log so its top row is whole (a half-cut line looks broken),
+      // and end the image below the last whole row, so the bottom one isn't cut either.
+      const height = await view.evaluate(() => {
+        const body = document.querySelector('.log-body')
+        const row = body?.querySelector('.log-row')
+        if (!body || !row) return innerHeight
+        const pad = parseFloat(getComputedStyle(body).paddingTop)
+        const h = row.getBoundingClientRect().height
+        const max = body.scrollHeight - body.clientHeight
+        body.scrollTop = pad + Math.floor((max - pad) / h) * h
+        const whole = [...body.querySelectorAll('.log-row')].map((r) => r.getBoundingClientRect().bottom).filter((b) => b <= innerHeight)
+        return whole.length ? Math.ceil(Math.max(...whole)) + 4 : innerHeight
+      })
+      await view.screenshot({ path: join(OUT, `readme/dashboard-${colorScheme}.png`), clip: { x: 0, y: 0, width: 1440, height } })
       await view.close()
     }
   }),
