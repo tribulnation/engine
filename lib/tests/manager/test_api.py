@@ -344,6 +344,8 @@ def test_state_values_are_json_or_truncated_previews():
     False,
   )
   assert state_value(object())[0].startswith('<object object')
+  assert state_value(Decimal('5.926E+4')) == ('59260', False)
+  assert state_value({'px': [Decimal('1.50E-7')]}) == ({'px': ['0.000000150']}, False)
   preview, truncated = state_value(list(range(2000)))
   assert truncated
   assert preview.startswith('[0,1,2,')

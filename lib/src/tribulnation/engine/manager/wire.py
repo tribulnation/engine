@@ -1,6 +1,7 @@
 """JSON wire shapes of the manager's HTTP API and websocket feed."""
 
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 import json
 
@@ -357,12 +358,28 @@ def state_value(value: Any) -> tuple[Any, bool]:
   become strings, since browsers reject them in JSON.
   """
   try:
-    text = to_json(value, fallback=repr, inf_nan_mode='strings').decode()
+    text = to_json(
+      plain_decimals(value), fallback=repr, inf_nan_mode='strings'
+    ).decode()
   except Exception:
     text = to_json(safe_repr(value)).decode()
   if len(text) > STATE_PREVIEW_CHARS:
     return text[:STATE_PREVIEW_CHARS] + '…', True
   return json.loads(text), False
+
+
+def plain_decimals(value: Any) -> Any:
+  """`value` with finite Decimals as plain-notation strings (`'59260'`, not `'5.926E+4'`), inside dicts, lists and tuples too.
+
+  Decimals go out as strings either way; `str()` would switch to exponents.
+  """
+  if isinstance(value, Decimal):
+    return format(value, 'f') if value.is_finite() else value
+  if isinstance(value, dict):
+    return {k: plain_decimals(v) for k, v in value.items()}  # pyright: ignore[reportUnknownVariableType]
+  if isinstance(value, (list, tuple)):
+    return [plain_decimals(v) for v in value]  # pyright: ignore[reportUnknownVariableType]
+  return value
 
 
 def safe_repr(value: Any) -> str:
