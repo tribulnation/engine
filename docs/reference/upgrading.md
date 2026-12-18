@@ -15,17 +15,32 @@ What changes when you move an engine project or database from an older release.
 
 ## From 0.14.1
 
-Nothing to change. Fixes:
+Upgrading to 0.14.2 needs nothing from you. On its first start the engine empties `<db stem>.metrics.db` once (metrics history starts again, with a warning in the log) adds a `task_audit` table to `engine.db` and drops its `task_logs` attempt index; task records and logs are kept.
 
-1. **Plan tokens are keyed:** a stack plan's `confirm` token is now an HMAC with a secret the engine makes at start, not a plain hash of the plan, so anyone who could read a plan could no longer compute its token. A token made before an engine restart gets a `409` with the new plan; plan again and confirm that ([Stacks](../concepts/stacks.md)).
-2. **Workers freeze the GC before tasks start:** a worker no longer freezes 60 s in, which kept a restarted task's old attempt in memory for good. `[daemon.gc] freeze_delay` now applies to the manager and the gateway only ([Metrics](../concepts/metrics.md#tuning-the-loop)).
-3. **Fewer disk writes from the stores:** `engine.db` and the metrics file checkpoint their WAL every 16,000 pages instead of 1,000, and `engine.db` now syncs like the metrics file (`synchronous=NORMAL`, no fsync per commit). Each `-wal` file now sits at up to about 128 MB; a larger one left by an older engine shrinks after its next checkpoint. A power loss or OS crash can drop the last commits (task updates, log lines) but doesn't corrupt either file; a manager crash loses nothing ([The Manager](../internals/manager.md#enginedb)).
-4. **Task logs are stored in batches:** `[daemon.logs] batch_interval` defaults to 5 s (was 0.5), one commit per batch. The live feed still shows each line at once, and a stop or an API read of logs or log counts stores what is queued first, but a crash loses up to the last 5 s of stored lines. `engine.db` drops the `task_logs` attempt index, so reads filtered by attempt and the attempts' log counts walk the task's rows: about 0.05 to 0.1 s for a task with 70k rows.
-5. **Metrics history resets once:** the metrics file now stores points in time order, which cuts its disk writes about 60 times. On the first start an older `<db stem>.metrics.db` is emptied, with a warning in the log; the task store is not touched. To go back to 0.14.1 or older, delete `<db stem>.metrics.db` and its `-wal` and `-shm` files first.
+**Rolling back to 0.14.1 or older:** stop the engine and delete `<db stem>.metrics.db` with its `-wal` and `-shm` files before starting the older release. An older release does start and keep recording on a 0.14.2 metrics file, but it rebuilds its old index there (about 1.5 s per 3.6M points at its first start), writes as much as before 0.14.2, and its prune scans the file once for each series left without points (about 0.2 s each, off the event loop). Deleting the file avoids all of that; only metrics history is lost. `engine.db` needs nothing: an older release ignores `task_audit` and rebuilds the `task_logs` attempt index at its first start.
 
 New:
 
-1. **Loop stall lines:** the manager, the gateway and workers log one WARNING through `tribulnation.engine.diagnostics` when the event loop is held for more than 50 ms, with the stack that held it, at most one per 10 s ([Metrics](../concepts/metrics.md#diagnostics)).
+1. **Route scopes:** a proxy in front of the engine passes the scopes it verified in `X-TN-Scopes`, and a request with that header reaches only what its scopes cover (`read`, `trade`). `trade` includes the direct task controls (start, restart, stop without `purge`), and each of these is kept in the task's audit (`GET T/audit`). A request without the header reaches every route, as before ([HTTP API](http-api.md#scopes)).
+2. **MCP:** with the `mcp` extra, the manager serves MCP at `/mcp`. Its tools are thin wrappers over the HTTP routes, and the same scopes apply ([HTTP API](http-api.md#mcp)).
+3. **Restart jitter:** `RestartPolicy(jitter=...)` spreads each restart delay at random, so tasks that fail together restart apart ([Supervision](../concepts/supervision.md#restart-policy)).
+4. **Loop stall lines:** the manager, the gateway and workers log one WARNING through `tribulnation.engine.diagnostics` when the event loop is held for more than 50 ms, with the stack that held it, at most one per 10 s ([Metrics](../concepts/metrics.md#diagnostics)).
+5. **Dashboard:** States show Decimals in plain notation, and task params show durations as `5s` and leave unset params out.
+
+Changed:
+
+1. **Metrics are stored in time order:** about 60 times fewer disk writes from the metrics file. Reading one series now scans every series in the range: about 250 ms for 24 hours of 1 minute windows at 2,000 series, while charts of several series get faster ([Metrics](../concepts/metrics.md#storage)).
+2. **Fewer disk writes from the stores:** `engine.db` and the metrics file checkpoint their WAL every 16,000 pages instead of 1,000, and `engine.db` now syncs like the metrics file (`synchronous=NORMAL`, no fsync per commit). Each `-wal` file now sits at up to about 128 MB; a larger one left by an older engine shrinks after its next checkpoint. A power loss or OS crash can drop the last commits (task updates, log lines) but doesn't corrupt either file; a manager crash loses nothing ([The Manager](../internals/manager.md#enginedb)).
+3. **Task logs are stored in batches:** `[daemon.logs] batch_interval` defaults to 5 s (was 0.5), one commit per batch. The live feed still shows each line at once, and a stop or an API read of logs or log counts stores what is queued first, but a crash loses up to the last 5 s of stored lines. `engine.db` drops the `task_logs` attempt index, so reads filtered by attempt and the attempts' log counts walk the task's rows: about 0.05 to 0.1 s for a task with 70k rows.
+4. **A full metrics store makes room:** at `max_series`, a new series first deletes the series with no row for 24 hours, instead of being refused until they expire, and refused rows are logged once per metric ([Metrics](../concepts/metrics.md#storage)).
+5. **Idle tasks' lifecycle counters** (`task.restarts`, `task.errors`, `task.log_warnings`, `task.log_errors`) are written at start and then once a minute, not every 2 s; they still read 0.
+
+Fixes:
+
+1. **Plan tokens are keyed:** a stack plan's `confirm` token is now an HMAC with a secret the engine makes at start, not a plain hash of the plan, so anyone who could read a plan could no longer compute its token. A token made before an engine restart gets a `409` with the new plan; plan again and confirm that ([Stacks](../concepts/stacks.md)).
+2. **Workers freeze the GC before tasks start:** a worker no longer freezes 60 s in, which kept a restarted task's old attempt in memory for good. `[daemon.gc] freeze_delay` now applies to the manager and the gateway only ([Metrics](../concepts/metrics.md#tuning-the-loop)).
+3. **A stop goes through when its audit record fails:** the failure is logged; a start or restart is still refused ([HTTP API](http-api.md#scopes)).
+4. **Smaller fixes:** a stream between workers that its publisher ended no longer stays in memory, and the diagnostics summary no longer recounts the frozen GC objects every minute.
 
 ## From 0.14.0
 
