@@ -7,6 +7,7 @@ from tribulnation.engine.config import DaemonConfig
 from tribulnation.engine.manager import metrics_store
 from tribulnation.engine.manager.metrics_sink import MetricsSink
 from tribulnation.engine.manager.metrics_store import MetricsStore, metrics_path
+from tribulnation.engine.manager.store import JOURNAL_SIZE_LIMIT, WAL_AUTOCHECKPOINT
 from tribulnation.engine.metrics import Counter, Gauge, Histogram, registry
 
 C = Counter('count', name='s.c')
@@ -42,6 +43,27 @@ async def sink(tmp_path):
   s.worker.cancel()  # driven by hand
   yield s, clock
   await s.close()
+
+
+@pytest.mark.asyncio
+async def test_open_sets_wal_and_checkpoint_pragmas(tmp_path):
+  store = MetricsStore(tmp_path / 'm.metrics.db')
+  await store.open()
+  try:
+    values = []
+    for name in (
+      'journal_mode',
+      'synchronous',
+      'wal_autocheckpoint',
+      'journal_size_limit',
+    ):
+      async with store.conn.execute(f'PRAGMA {name}') as cur:
+        row = await cur.fetchone()
+      assert row is not None
+      values.append(row[0])
+    assert values == ['wal', 1, WAL_AUTOCHECKPOINT, JOURNAL_SIZE_LIMIT]  # 1 is NORMAL
+  finally:
+    await store.close()
 
 
 def test_metrics_path():

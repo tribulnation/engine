@@ -38,6 +38,8 @@ Log lines go on a bounded queue and are written in batches; overflow is counted 
 
 `engine.db` (`[daemon] db`) is SQLite in WAL mode. It holds the latest snapshot of every task, one row per attempt, the logs, and the stacks with their audit log. The schema version lives in `PRAGMA user_version`, and `manager/schema.py` migrates it in place. Metrics go to `<db stem>.metrics.db` next to it.
 
+Both files use WAL with `synchronous=NORMAL`: a commit doesn't wait for the disk, so a manager crash loses nothing, and an OS crash or power loss can drop the last commits but never corrupts either file. A commit checkpoints the WAL into the database once it holds 16,000 pages (about 64 MB), and the WAL file is cut back to 128 MB after a checkpoint restarts it. Each file has one connection, so the engine's own reads never hold a checkpoint back; an outside reader that keeps a transaction open (a `sqlite3` shell, a backup) makes the WAL grow until it ends.
+
 Resetting active rows on open makes a crashed manager read as a stop in the history.
 
 `(process, id, start, attempt)` names one attempt for good, across restarts of the task and of the manager. Purging a task deletes its rows, but a running manager keeps counting starts from where it was.
