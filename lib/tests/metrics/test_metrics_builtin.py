@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from tribulnation.engine.diagnostics import Instrumentation
-from tribulnation.engine.manager.metrics_tasks import TaskMetrics
+from tribulnation.engine.manager.metrics_tasks import ZERO_EVERY, TaskMetrics
 from tribulnation.engine.metrics import registry
 from tribulnation.engine.process import BaseParams, Handle, Process, Stream, TaskInfo
 from tribulnation.engine.runtime import Runtime
@@ -121,6 +121,21 @@ def test_lifecycle_up_restarts_errors():
   tm.ended['p/a'] -= 60
   tm.changed(info('running', 1), 3)
   assert by_metric(registry.take())[('p/a', 'task.restarts')][8] == 0  # a real 0
+
+
+def test_lifecycle_zeros_at_start_then_once_a_minute():
+  """An idle task's flush carries `task.up` only; its lifecycle zeros go out at the start, then once a minute."""
+  registry.reset()
+  registry.take()
+  tm = TaskMetrics()
+  tm.changed(info('running', 1), 1)
+  tm.collect()
+  assert len(by_metric(registry.take())) == 5  # task.up and four zeros
+  tm.collect()
+  assert set(by_metric(registry.take())) == {('p/a', 'task.up')}
+  tm.zeroed['p/a'] -= ZERO_EVERY + 1  # a minute on
+  tm.collect()
+  assert len(by_metric(registry.take())) == 5
 
 
 def test_stale_errors_count_once():
