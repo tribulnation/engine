@@ -101,7 +101,9 @@ Series that can honestly be zero start at zero, such as a task's restart and err
 
 The manager and every worker flush their metrics every 2 s. The manager stores them in `<db stem>.metrics.db` next to the task store, by default as 10 s windows kept 1 hour, 1 minute windows kept 24 hours and 1 hour windows kept 30 days. `max_series` (default 5,000) caps the series kept, about 1 GB on disk at the default tiers.
 
-When the store is full, a new series first deletes every series that has had no row for 24 hours, with its history. A running task's rare counter (restarts, errors) can be one of them; it comes back as a new series the next time it counts. If no series is that old, the new series' rows go to `metrics.dropped` and the manager logs one warning per metric; the store looks again an hour later.
+When the store is full, a new series first deletes every series that has had no row for 24 hours. A running task's rare counter (restarts, errors) can be one of them; it comes back as a new series the next time it counts. A deleted series' history is no longer readable and leaves the disk as its tiers expire it, within 30 days at the default tiers. If no series is that old, the new series' rows go to `metrics.dropped` and the manager logs one warning per metric; the store looks again an hour later.
+
+Points are stored in time order, which keeps disk writes low; reading one series scans every series in the range, about 250 ms for 24 hours of 1 minute windows at 2,000 series. The metrics file holds nothing else, so it can be deleted on its own.
 
 ## Diagnostics
 

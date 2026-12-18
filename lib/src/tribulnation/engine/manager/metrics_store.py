@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from pathlib import Path
 import asyncio
 import json
+import logging
 import time
 
 import aiosqlite
@@ -15,9 +16,11 @@ from tribulnation.engine.metrics import buckets
 from .metrics_window import Win
 from .store import tune
 
+log = logging.getLogger(__name__)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metric_series (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   host TEXT NOT NULL,
   process TEXT NOT NULL DEFAULT '',
   metric TEXT NOT NULL,
@@ -50,9 +53,8 @@ CREATE TABLE IF NOT EXISTS metric_points (
   max REAL,
   last REAL,
   buckets BLOB,
-  PRIMARY KEY (series, tier, ts)
+  PRIMARY KEY (tier, ts, series)
 ) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS metric_points_tier_ts ON metric_points (tier, ts);
 """
 
 SeriesKey = tuple[str, str, str, str, str, str, str, str, str, str]
@@ -65,9 +67,11 @@ COLUMNS = (
   'host, metric, def_hash, task_id, account, venue, market, extra, range, process'
 )
 OLD = ('metric_points', 'metric_defs', 'metric_series')
-"""Tables dropped when the file predates the host column (the metrics file is deletable alone)."""
+"""Tables dropped when the file predates never-reused series ids or the (tier, ts, series) key (the metrics file is deletable alone)."""
 
 PRUNE_BATCH = 5000
+SWEEP_INTERVAL = 3600.0
+"""Seconds between scans for series left without points: a scan reads every point."""
 YIELD_ROWS = 500
 """Rows merged on the loop between yields."""
 WRITE_CHUNK = 1000
@@ -98,6 +102,8 @@ class MetricsStore:
     """Series id -> (key, kind)."""
     self.meta: dict[int, dict[str, Any]] = {}
     """Series id -> resolved bands, every, set_at and quote, as last saved."""
+    self.swept = -float('inf')
+    """When prune last scanned for series without points."""
 
   @property
   def tiers(self) -> list[tuple[int, int]]:
@@ -113,11 +119,19 @@ class MetricsStore:
   async def open(self):
     self.db = await aiosqlite.connect(self.path)
     await tune(self.db)
-    async with self.db.execute('PRAGMA table_info(metric_series)') as cursor:
-      columns = {row[1] async for row in cursor}
-    if columns and 'host' not in columns:
+    series = await self.scalar(
+      "SELECT sql FROM sqlite_master WHERE name='metric_series'"
+    )
+    async with self.db.execute('PRAGMA table_info(metric_points)') as cursor:
+      key = [name for _, name in sorted([(r[5], r[1]) async for r in cursor if r[5]])]
+    if (series and 'AUTOINCREMENT' not in series) or (
+      key and key != ['tier', 'ts', 'series']
+    ):
+      log.warning('metrics store %s has an older layout: history reset', self.path)
       for table in OLD:
         await self.db.execute(f'DROP TABLE IF EXISTS {table}')
+    # An older release rebuilds its (tier, ts) index on this layout after a rollback.
+    await self.db.execute('DROP INDEX IF EXISTS metric_points_tier_ts')
     await self.db.executescript(SCHEMA)
     await self.db.commit()
     async with self.db.execute(
@@ -227,19 +241,24 @@ class MetricsStore:
     """
     end = start + coarser
     merged: dict[int, Win] = {}
+    # last is the latest non-empty window's, as Win.merge keeps it: with a lone MAX,
+    # sqlite takes the bare `last` from the row holding it.
+    async with self.conn.execute(
+      f"""SELECT series, MAX(ts), last FROM metric_points
+         WHERE tier = ? AND ts >= ? AND ts < ? AND {LIVE} GROUP BY series""",
+      (finer, start, end),
+    ) as cursor:
+      lasts = {sid: last async for sid, _, last in cursor}
     # A window with n = 0 and no last is empty (Win.add skips it), but its series still gets a window.
-    # last is the latest non-empty window's, as Win.merge keeps it.
     async with self.conn.execute(
       f"""SELECT series, SUM(CASE WHEN {LIVE} THEN n ELSE 0 END),
            SUM(CASE WHEN {LIVE} THEN sum ELSE 0 END),
-           MIN(CASE WHEN {LIVE} THEN min END), MAX(CASE WHEN {LIVE} THEN max END),
-           (SELECT p.last FROM metric_points p WHERE p.series = q.series AND p.tier = ?
-              AND p.ts >= ? AND p.ts < ? AND (p.n > 0 OR p.last IS NOT NULL) ORDER BY p.ts DESC LIMIT 1)
-         FROM metric_points q WHERE tier = ? AND ts >= ? AND ts < ? GROUP BY series""",
-      (finer, start, end, finer, start, end),
+           MIN(CASE WHEN {LIVE} THEN min END), MAX(CASE WHEN {LIVE} THEN max END)
+         FROM metric_points WHERE tier = ? AND ts >= ? AND ts < ? GROUP BY series""",
+      (finer, start, end),
     ) as cursor:
-      async for sid, n, total, lo, hi, last in cursor:
-        merged[sid] = Win.of_db(n, total, lo, hi, last, None)
+      async for sid, n, total, lo, hi in cursor:
+        merged[sid] = Win.of_db(n, total, lo, hi, lasts.get(sid), None)
     async with self.conn.execute(
       f"""SELECT series, buckets FROM metric_points
          WHERE tier = ? AND ts >= ? AND ts < ? AND buckets IS NOT NULL AND {LIVE}""",
@@ -289,7 +308,7 @@ class MetricsStore:
   async def prune(
     self, now: float, keep: 'set[int] | frozenset[int]' = frozenset()
   ) -> list[int]:
-    """Delete points past each tier's `keep`, in batches, then series left without points.
+    """Delete points past each tier's `keep`, in batches, then (hourly) series left without points.
 
     Args:
       keep: Series ids to keep even without points (live, not yet written).
@@ -298,9 +317,11 @@ class MetricsStore:
     """
     for step, tier_keep in self.tiers:
       await self.delete_points('tier=? AND ts<?', step, now - tier_keep)
+    if now - self.swept < SWEEP_INTERVAL:
+      return []
+    self.swept = now
     async with self.conn.execute(
-      """SELECT id FROM metric_series WHERE NOT EXISTS (
-           SELECT 1 FROM metric_points WHERE series = metric_series.id)"""
+      'SELECT id FROM metric_series WHERE id NOT IN (SELECT series FROM metric_points)'
     ) as cursor:
       gone = [int(id) async for (id,) in cursor if id not in keep]
     await self.delete(gone)
@@ -310,7 +331,9 @@ class MetricsStore:
     """Delete the series with no point in the coarsest tier from `before` on, but those in `keep`.
 
     The coarsest tier holds every series' history up to the last roll, so
-    `keep` must hold the series with a row since. Returns the deleted ids.
+    `keep` must hold the series with a row since. Only the series rows go:
+    their points are past every reader and expire with their tiers (ids are
+    never reused). Returns the deleted ids.
     """
     step, _ = self.tiers[-1]
     async with self.conn.execute(
@@ -319,10 +342,6 @@ class MetricsStore:
     ) as cursor:
       keep = keep | {int(id) async for (id,) in cursor}
     gone = [id for id in self.keys if id not in keep]
-    if gone:
-      await self.delete_points(
-        'series IN (SELECT value FROM json_each(?))', json.dumps(gone)
-      )
     await self.delete(gone)
     return gone
 
@@ -330,8 +349,8 @@ class MetricsStore:
     """Delete the points matching `where` in batches, yielding between them."""
     while True:
       cursor = await self.conn.execute(
-        f"""DELETE FROM metric_points WHERE (series, tier, ts) IN (
-             SELECT series, tier, ts FROM metric_points WHERE {where} LIMIT ?)""",
+        f"""DELETE FROM metric_points WHERE (tier, ts, series) IN (
+             SELECT tier, ts, series FROM metric_points WHERE {where} LIMIT ?)""",
         (*args, PRUNE_BATCH),
       )
       await self.conn.commit()
@@ -340,7 +359,7 @@ class MetricsStore:
       await asyncio.sleep(0)
 
   async def delete(self, ids: list[int]):
-    """Delete series rows and forget them; their points must be gone."""
+    """Delete series rows and forget them."""
     if ids:
       await self.conn.executemany(
         'DELETE FROM metric_series WHERE id=?', [(id,) for id in ids]
