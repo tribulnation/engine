@@ -111,6 +111,8 @@ lag p50=0.7ms p90=1.4ms p99=3.2ms max=12.5ms n=598 | cpu 23.4% loop=21.0% rss=24
 
 `lag` is how late a 100 ms sleep wakes, `cpu` and `loop` are the process and its event-loop thread in percent of one core, and `gc` is collections and pause per generation. Code can add durations with `tribulnation.engine.diagnostics.latency(name).record(seconds)`.
 
+When the lag probe is more than 50 ms late, a background thread samples the event-loop thread's stack until it wakes, and the same logger writes one WARNING with the stall's length, the loop thread's CPU share over the sampled time (near 100%: code computing; near 0%: a blocking call or a starved host) and the most common stack, innermost frame last. At most one such line is written per 10 s.
+
 `/api/debug/memory` reports memory, threads, file descriptors and queue sizes of the manager process only.
 
 ## Tuning the loop

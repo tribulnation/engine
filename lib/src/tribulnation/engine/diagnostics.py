@@ -5,7 +5,8 @@ gateway's) and logs one summary line per window through the
 `tribulnation.engine.diagnostics` logger: event-loop lag percentiles, process and
 loop-thread CPU as % of one core, RSS, GC pauses per generation, and any latency
 histograms that code registered with `latency(name)`. Every summary reports the
-GC settings in effect (`gc_tuning.format_gc_settings`).
+GC settings in effect (`gc_tuning.format_gc_settings`). A `stalls.StallSampler`
+logs the loop thread's stack during long stalls.
 """
 
 from bisect import bisect_left
@@ -22,6 +23,7 @@ import os
 import time
 
 from tribulnation.engine.gc_tuning import format_gc_settings
+from tribulnation.engine.stalls import StallSampler
 
 logger = logging.getLogger(__name__)
 
@@ -268,6 +270,7 @@ class Instrumentation:
   lag: Histogram = field(default_factory=Histogram)
   gc: GcPauses = field(default_factory=GcPauses)
   cpu: Cpu = field(init=False)
+  sampler: StallSampler = field(init=False)
   tasks: list[asyncio.Task[None]] = field(default_factory=list)
   metrics: bool = True
   """Feed `proc.loop_lag`, `proc.gc_pause`, `proc.cpu` and `proc.rss`."""
@@ -276,6 +279,8 @@ class Instrumentation:
 
   async def __aenter__(self):
     self.cpu = Cpu()
+    self.sampler = StallSampler()
+    self.sampler.start()
     if self.metrics:
       self.attach_metrics()
     gc.callbacks.append(self.gc.callback)
@@ -286,6 +291,7 @@ class Instrumentation:
     return self
 
   async def __aexit__(self, *exc: object):
+    self.sampler.close()  # first: the probe's last due time goes stale
     for task in self.tasks:
       task.cancel()
     await asyncio.gather(*self.tasks, return_exceptions=True)
@@ -324,11 +330,13 @@ class Instrumentation:
     """
     while True:
       start = self.clock()
+      self.sampler.due = time.monotonic() + self.lag_interval
       await asyncio.sleep(self.lag_interval)
       lag = max(self.clock() - start - self.lag_interval, 0.0)
       self.lag.record(lag)
       if self.on_lag is not None:
         self.on_lag(lag)
+      self.sampler.lag = lag  # before the next `due`: the line reports it
 
   async def report(self):
     """Log a summary line every `interval`, forever."""
