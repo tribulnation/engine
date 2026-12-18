@@ -180,6 +180,27 @@ async def test_a_failed_outcome_write_keeps_the_result(
 
 
 @pytest.mark.asyncio
+async def test_a_stop_goes_through_without_its_audit_record(
+  client: AsyncClient,
+  monkeypatch: pytest.MonkeyPatch,
+  caplog: pytest.LogCaptureFixture,
+):
+  started = await client.post('/api/task/idle/a', json={'params': {}})
+  assert started.status_code == 201
+
+  async def broken(*_: Any) -> int:
+    raise RuntimeError('disk full')
+
+  monkeypatch.setattr(task_audit, 'insert', broken)
+  assert (await client.delete('/api/task/idle/a?actor=ui')).status_code == 204
+  assert (await client.get('/api/task/idle/a')).json()['status'] == 'stopped'
+  assert 'stop idle/a by ui not recorded' in caplog.text
+  with pytest.raises(RuntimeError, match='disk full'):
+    await client.post('/api/task/idle/b', json={'params': {}})
+  assert (await client.get('/api/task/idle/b')).status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_the_audit_keeps_the_newest(
   client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ):
