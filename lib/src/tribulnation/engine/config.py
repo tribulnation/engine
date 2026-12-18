@@ -95,7 +95,8 @@ class DaemonConfig(ConfigModel):
     stop traversing the long-lived objects of startup and of the running tasks."""
     freeze_delay: float = 60.0
     """Seconds after startup before the freeze, for the started tasks to build
-    their steady-state objects (connections, markets, books)."""
+    their steady-state objects (connections, markets, books). Workers ignore it
+    and freeze before they start any task."""
     thresholds: tuple[int, int, int] | None = (700, 10, 100)
     """``gc.set_threshold`` values, applied at startup; ``None`` keeps CPython's
     ``(700, 10, 10)``. A threshold2 of 100 makes gen-2 collections ~10x rarer."""

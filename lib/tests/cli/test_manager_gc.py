@@ -16,6 +16,8 @@ cli = importlib.import_module('tribulnation.engine.cli.manager')
 """The module; `tribulnation.engine.cli.manager` as an attribute is the command."""
 gateway_cli = importlib.import_module('tribulnation.engine.cli.gateway')
 """The module; `tribulnation.engine.cli.gateway` as an attribute is the command."""
+worker_cli = importlib.import_module('tribulnation.engine.cli.worker')
+"""The module; `tribulnation.engine.cli.worker` as an attribute is the command."""
 
 
 def test_gc_config_defaults_and_toml(tmp_path: Path):
@@ -111,3 +113,31 @@ async def test_gateway_tunes_gc_around_serving(monkeypatch: pytest.MonkeyPatch):
   await gateway_cli.serve_instrumented(serve(), daemon=cfg.daemon)
 
   assert calls == [('tuned_gc', (700, 10, 100), True, 60.0), 'serve', 'gc exit']
+
+
+@pytest.mark.asyncio
+async def test_worker_freezes_before_running_tasks(monkeypatch: pytest.MonkeyPatch):
+  from tribulnation.engine import workers
+
+  calls: list[Any] = []
+
+  class FakeWorker:
+    """Records when it would start its tasks."""
+
+    runtime = None
+
+    def __init__(self, *args: object):
+      pass
+
+    async def run(self, path: str):
+      calls.append('run')
+
+  monkeypatch.setattr(workers, 'Worker', FakeWorker)
+  monkeypatch.setattr(gc_tuning, 'tuned_gc', fake_tuned_gc(calls))
+  cfg = EngineConfig.model_validate({'daemon': {'diagnostics': {'interval': 0}}})
+
+  await worker_cli._run_worker(
+    cfg, index=0, incarnation=1, coordinator='coordinator.sock', gateway=''
+  )
+
+  assert calls == [('tuned_gc', (700, 10, 100), True, 0), 'run', 'gc exit']

@@ -115,7 +115,7 @@ lag p50=0.7ms p90=1.4ms p99=3.2ms max=12.5ms n=598 | cpu 23.4% loop=21.0% rss=24
 
 ## Tuning the loop
 
-`[daemon] loop = "uvloop"` runs the engine's processes on uvloop, which needs the `uvloop` extra. `[daemon.gc]` sets the collector's `thresholds` (default `[700, 10, 100]`, so gen-2 collections are about ten times rarer than CPython's), then after `freeze_delay` (60 s) collects and calls `gc.freeze()`, so full collections skip long-lived objects. `freeze_after_startup = false` skips the freeze.
+`[daemon] loop = "uvloop"` runs the engine's processes on uvloop, which needs the `uvloop` extra. `[daemon.gc]` sets the collector's `thresholds` (default `[700, 10, 100]`, so gen-2 collections are about ten times rarer than CPython's), then after `freeze_delay` (60 s) collects and calls `gc.freeze()`, so full collections skip long-lived objects. Workers freeze at once, before any task runs, since a frozen task attempt is never freed after a restart. `freeze_after_startup = false` skips the freeze.
 
 <!-- next -->
 
