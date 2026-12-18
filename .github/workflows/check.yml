@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The package allows tribulnation-sdk >=4.3 (4.x); `build` resolves the newest, this
+  # The package allows tribulnation-sdk >=4.6 (4.x); `build` resolves the newest, this
   # job holds the lowest so the floor stays tested. It runs on pushes to main and on the
   # release PR (head `release/engine`, also when release.yml calls this workflow), not on
   # every PR.
@@ -51,7 +51,7 @@ jobs:
       - name: Install Python dependencies at the lowest SDK
         run: |
           cp README.md lib/README.md
-          uv pip install './lib[test,uvloop]' 'tribulnation-sdk[dydx,gateway,hyperliquid]==4.3.0' pyright
+          uv pip install './lib[test,uvloop]' 'tribulnation-sdk[dydx,gateway,hyperliquid]==4.6.0' pyright
 
       - name: Type-check package
         run: pyright lib/src

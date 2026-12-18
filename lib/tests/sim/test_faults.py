@@ -2,6 +2,7 @@
 
 from typing_extensions import Any, AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from decimal import Decimal
 import asyncio
 import time
@@ -281,3 +282,29 @@ async def test_account_latency_splits_around_the_call():
       answered = time.monotonic() - start
     assert 0.08 <= applied < 0.18 <= answered
     assert [e for e in sim.events if isinstance(e, Fill)]
+
+
+async def test_confirm_without_a_final_read_answers_none():
+  """Without `reports_fill`, reads failing until the deadline confirm nothing: the order is placed, its fill unknown."""
+  async with venue(accounts={'a': {'reports_fill': False}}) as sim:
+    market = await sim.market(M)
+    with sim.faults.active(Fault(kind='outage', method='query_order')):
+      response = await market.place_order(IOC, confirm=timedelta(milliseconds=200))
+    assert response.filled_qty is None
+    assert len(placed(sim)) == 1
+    state = await market.query_order(response.id)
+    assert state is not None and state.filled_qty == Decimal('0.1')
+
+
+async def test_confirm_keeps_placement_faults():
+  """`confirm` doesn't hide a placement fault: an ambiguous placement still raises, a partial one confirms its fraction."""
+  async with venue() as sim:
+    market = await sim.market(M)
+    with sim.faults.active(Fault(kind='ambiguous', applied='yes')):
+      with pytest.raises(NetworkError):
+        await market.place_order(IOC, confirm=timedelta(seconds=1))
+    with sim.faults.active(Fault(kind='partial', fraction=Decimal('0.3'))):
+      response = await market.place_order(
+        {**IOC, 'qty': Decimal('1')}, confirm=timedelta(seconds=1)
+      )
+    assert response.filled_qty == Decimal('0.3')

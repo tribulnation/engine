@@ -171,7 +171,8 @@ class AccountConfig(Model):
   """Uniform +- seconds added to `latency`."""
   reports_fill: bool = True
   """Placement responses carry `filled_qty`; false (as on dYdX and Lighter) leaves it
-  None, so callers read an IOC's outcome back with `query_order`."""
+  None, so callers read an IOC's outcome back with `query_order`. `place_order(confirm=)`
+  answers an immediate order's fill at once when true, and reads it back when false."""
   trade_ids: Literal['both', 'order', 'client', 'none'] = 'both'
   """Which order ids a fill on the trades stream names: both, the venue's order id
   only, the client order id only, or neither."""

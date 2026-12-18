@@ -275,19 +275,36 @@ class SimMarket(PerpMarket):
       return self.place(order, settings, effects)
 
   async def place_order(
-    self, order: Order, *, settings: Settings = {}
+    self, order: Order, *, settings: Settings = {}, confirm: timedelta | None = None
   ) -> OrderResponse:
-    return await self.call(
+    """Place `order`; `confirm` as in `Market.place_order`."""
+    response = await self.call(
       'place_order', lambda e: self.place(order, settings, e), 'order'
     )
+    return await self.confirm_order(order, response, settings=settings, timeout=confirm)
 
   async def place_orders(
-    self, orders: Sequence[Order], *, settings: Settings = {}
+    self,
+    orders: Sequence[Order],
+    *,
+    settings: Settings = {},
+    confirm: timedelta | None = None,
   ) -> Sequence[OrderResponse | Exception]:
     def apply(effects: Effects) -> list[OrderResponse | Exception]:
       return [attempt(lambda: self.place(order, settings, effects)) for order in orders]
 
-    return await self.call('place_orders', apply, 'order')
+    results = await self.call('place_orders', apply, 'order')
+    return await self.confirm_orders(
+      orders, results, settings=settings, timeout=confirm
+    )
+
+  def placement_final(
+    self, order: Order, response: OrderResponse, *, settings: Settings
+  ) -> bool:
+    """An immediate order is done once placed, so a reported fill is final; without
+    `reports_fill`, confirming reads it back with `query_order`, as on a venue that
+    answers before matching."""
+    return immediate(order, settings)
 
   async def cancel_order(self, id: str, *, settings: Settings = {}) -> Any:
     return await self.call(
