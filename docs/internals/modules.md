@@ -36,7 +36,7 @@ How `tribulnation.engine` is split into packages, and which way the imports betw
 | `sim` | Simulated venues for tests and `tn engine sim` |
 | `cli` | The `tn engine` commands |
 | `client` | `TradingEngine`: the SDK gateway proxy plus a client for the task manager |
-| top-level `config`, `event_loop`, `diagnostics`, `gc_tuning` | `engine.toml`, the event loop factory, loop and memory instrumentation, GC tuning |
+| top-level `config`, `event_loop`, `diagnostics`, `stalls`, `gc_tuning` | `engine.toml`, the event loop factory, loop and memory instrumentation, the loop stall sampler, GC tuning |
 
 <!-- next -->
 
