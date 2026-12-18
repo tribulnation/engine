@@ -15,9 +15,10 @@ What changes when you move an engine project or database from an older release.
 
 ## From 0.14.1
 
-Nothing to change. One fix:
+Nothing to change. Fixes:
 
 1. **Plan tokens are keyed:** a stack plan's `confirm` token is now an HMAC with a secret the engine makes at start, not a plain hash of the plan, so anyone who could read a plan could no longer compute its token. A token made before an engine restart gets a `409` with the new plan; plan again and confirm that ([Stacks](../concepts/stacks.md)).
+2. **Workers freeze the GC before tasks start:** a worker no longer freezes 60 s in, which kept a restarted task's old attempt in memory for good. `[daemon.gc] freeze_delay` now applies to the manager and the gateway only ([Metrics](../concepts/metrics.md#tuning-the-loop)).
 
 New:
 

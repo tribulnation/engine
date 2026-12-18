@@ -46,6 +46,13 @@ async def test_thresholds_apply_at_once_and_freeze_waits_for_the_delay(
 
 
 @pytest.mark.asyncio
+async def test_a_zero_delay_freezes_before_the_body():
+  async with tuned_gc(thresholds=None, freeze=True, freeze_delay=0):
+    assert gc.get_freeze_count() > 0
+    assert not gc_tasks()
+
+
+@pytest.mark.asyncio
 async def test_freeze_is_cancelled_when_the_body_ends_first():
   async with tuned_gc(thresholds=None, freeze=True, freeze_delay=60):
     [task] = gc_tasks()

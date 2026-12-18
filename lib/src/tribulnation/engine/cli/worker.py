@@ -98,7 +98,7 @@ async def _run_worker(
     sdk = await connect_gateway(f'unix://{gateway}') if gateway else None
     worker = Worker(sdk, index, incarnation)
     try:
-      async with tuned_gc(cfg):
+      async with tuned_gc(cfg, before_tasks=True):
         await worker.run(coordinator)
     finally:
       if sdk is not None:

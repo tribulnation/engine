@@ -243,11 +243,12 @@ def configured_loop(
     raise typer.Exit(1) from exc
 
 
-def tuned_gc(cfg: 'EngineConfig'):
+def tuned_gc(cfg: 'EngineConfig', *, before_tasks: bool = False):
   """`[daemon.gc]` around serving, entered once the manager started the configured tasks.
 
   The freeze runs on the loop after `freeze_delay`, while serving, and is
-  cancelled if the manager stops first.
+  cancelled if the manager stops first. A worker passes `before_tasks` and
+  freezes at once, so no task attempt is frozen and kept after a restart.
   """
   from tribulnation.engine import gc_tuning
 
@@ -255,7 +256,7 @@ def tuned_gc(cfg: 'EngineConfig'):
   return gc_tuning.tuned_gc(
     thresholds=settings.thresholds,
     freeze=settings.freeze_after_startup,
-    freeze_delay=settings.freeze_delay,
+    freeze_delay=0 if before_tasks else settings.freeze_delay,
   )
 
 

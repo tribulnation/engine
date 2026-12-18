@@ -22,7 +22,8 @@ async def tuned_gc(
   survivor moves to the permanent generation, which gen-2 collections (whose
   pause grows with the tracked objects) no longer traverse. Objects allocated
   afterwards are collected as usual. The task is cancelled if the body ends
-  first. Logs the settings on entry and after the freeze.
+  first. A `freeze_delay` of 0 collects and freezes at once, before the body.
+  Logs the settings on entry and after the freeze.
 
   Args:
     thresholds: `gc.set_threshold` values; None keeps the current ones.
@@ -34,6 +35,10 @@ async def tuned_gc(
   """
   if thresholds is not None:
     gc.set_threshold(*thresholds)
+  if freeze and not freeze_delay:
+    gc.collect()
+    gc.freeze()
+    freeze = False
   pending = f' (freeze in {freeze_delay:g}s)' if freeze else ''
   logger.info('gc settings: %s%s', format_gc_settings(), pending)
   if freeze:
