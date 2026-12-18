@@ -8,7 +8,8 @@ start, attempt)` identifies an attempt across explicit starts. Version 3 adds
 stacks and their audit log; older databases only gain the new tables.
 
 Tables added since (`task_audit`) need no new version: every start creates the
-missing ones, and an older engine opening the database ignores them.
+missing ones, and an older engine opening the database ignores them. Nor do
+dropped indexes (`idx_task_logs_attempt`): an older engine creates them again.
 """
 
 from collections.abc import Mapping
@@ -52,8 +53,7 @@ CREATE INDEX IF NOT EXISTS idx_task_logs_task
 CREATE INDEX IF NOT EXISTS idx_task_logs_task_level
     ON task_logs (process, task_id, level, id);
 
-CREATE INDEX IF NOT EXISTS idx_task_logs_attempt
-    ON task_logs (process, task_id, start, attempt, id);
+DROP INDEX IF EXISTS idx_task_logs_attempt;
 
 CREATE TABLE IF NOT EXISTS task_attempts (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,

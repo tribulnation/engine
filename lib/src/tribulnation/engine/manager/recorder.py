@@ -142,6 +142,10 @@ class Recorder:
   writes: asyncio.Queue[Write] = field(default_factory=asyncio.Queue)
   """Ordered task and attempt writes."""
   log_queue: asyncio.Queue[LogRecord] = field(init=False)
+  log_flush: asyncio.Event = field(default_factory=asyncio.Event)
+  """Set to write queued logs at once, without waiting out `batch_interval`."""
+  unstored_logs: int = 0
+  """Log entries queued and not yet stored."""
   dropped_logs: int = 0
   """Log entries dropped because the queue was full."""
   workers: list[asyncio.Task[None]] = field(default_factory=list)
@@ -168,6 +172,7 @@ class Recorder:
     start = self.attempts.starts.get((entry.process, entry.id))
     try:
       self.log_queue.put_nowait(LogRecord(entry=entry, start=start))
+      self.unstored_logs += 1
     except asyncio.QueueFull:
       self.dropped_logs += 1
     for handler in self.log_handlers:
@@ -186,8 +191,15 @@ class Recorder:
 
   async def flush(self):
     """Wait until every queued write is stored."""
-    await self.log_queue.join()
+    await self.flush_logs()
     await self.writes.join()
+
+  async def flush_logs(self):
+    """Write the queued logs now, and wait until they are stored."""
+    if self.unstored_logs:
+      # Only while entries wait: set with none, it would cut the next batch short.
+      self.log_flush.set()
+      await self.log_queue.join()
 
   async def stop(self):
     """Drain the queues, then stop the workers."""
@@ -211,25 +223,27 @@ class Recorder:
         self.writes.task_done()
 
   async def write_logs(self):
-    """Insert queued logs in batches of up to `batch_size`, every `batch_interval`."""
-    batch: list[LogRecord] = []
+    """Insert queued logs `batch_interval` after the first, or on a flush, `batch_size` at a time."""
     while True:
+      if self.log_queue.empty():
+        # Every entry is stored, so no flush is waiting.
+        self.log_flush.clear()
+      batch = [await self.log_queue.get()]
       with contextlib.suppress(TimeoutError):
-        batch.append(
-          await asyncio.wait_for(self.log_queue.get(), self.logs.batch_interval)
-        )
-      while len(batch) < self.logs.batch_size and not self.log_queue.empty():
-        batch.append(self.log_queue.get_nowait())
-      if not batch:
-        continue
-      try:
-        await self.store.insert_logs(batch)
-      except Exception:
-        log.exception('failed to write task log batch')
-      finally:
-        for _ in batch:
-          self.log_queue.task_done()
-        batch.clear()
+        await asyncio.wait_for(self.log_flush.wait(), self.logs.batch_interval)
+      self.log_flush.clear()
+      while batch:
+        while len(batch) < self.logs.batch_size and not self.log_queue.empty():
+          batch.append(self.log_queue.get_nowait())
+        try:
+          await self.store.insert_logs(batch)
+        except Exception:
+          log.exception('failed to write task log batch')
+        finally:
+          self.unstored_logs -= len(batch)
+          for _ in batch:
+            self.log_queue.task_done()
+        batch = [] if self.log_queue.empty() else [self.log_queue.get_nowait()]
 
   async def prune_logs(self):
     """Apply log retention every `retention_interval`."""

@@ -28,7 +28,7 @@ from tribulnation.engine.process import (
   State,
   Stream,
 )
-from tribulnation.engine.runtime import ControlAction, Runtime, StateUpdate
+from tribulnation.engine.runtime import ControlAction, LogEntry, Runtime, StateUpdate
 
 
 class ApiParams(BaseParams):
@@ -503,3 +503,44 @@ async def test_logs_after_follow_new_rows_in_order(api: Fixture):
   assert [r['id'] for r in after] == [r['id'] for r in rows[1:]]
   assert [r['id'] for r in one] == [rows[1]['id']]
   assert none == []
+
+
+@pytest.mark.asyncio
+async def test_log_reads_and_counts_include_lines_still_queued(api: Fixture):
+  manager, client = api
+  await client.post('/api/task/apiprocess/a', json={'params': {'market': 'm'}})
+  await until(
+    lambda: getattr(manager.runtime.get(ApiProcess, 'a'), 'status', None) == 'running'
+  )
+  await client.delete('/api/task/apiprocess/a')
+  await manager.flush_store()
+  manager.recorder.logs = manager.recorder.logs.model_copy(
+    update={'batch_interval': 60}
+  )
+  history = (await client.get('/api/tasks/history')).json()[0]['log_count']
+  attempt = (await client.get('/api/task/apiprocess/a/attempts')).json()[-1][
+    'log_count'
+  ]
+
+  def log(msg: str):
+    manager.recorder.logged(
+      LogEntry(
+        ts=datetime.now(timezone.utc),
+        process='apiprocess',
+        id='a',
+        attempt=1,
+        level='INFO',
+        logger='test',
+        msg=msg,
+      )
+    )
+
+  # Each read flushes on its own.
+  log('one')
+  assert (await client.get('/api/tasks/history')).json()[0]['log_count'] == history + 1
+  log('two')
+  attempts = (await client.get('/api/task/apiprocess/a/attempts')).json()
+  assert attempts[-1]['log_count'] == attempt + 2
+  log('three')
+  rows = (await client.get('/api/task/apiprocess/a/logs')).json()
+  assert rows[-1]['msg'] == 'three'

@@ -103,7 +103,7 @@ async def test_v1_database_is_migrated_to_start_one(tmp_path):
     tables = {
       row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
-  assert 'idx_task_logs_attempt' in indexes
+  assert 'idx_task_logs_attempt' not in indexes
   assert 'task_attempts_v1' not in tables
 
 

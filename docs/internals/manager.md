@@ -32,7 +32,7 @@ The HTTP server starts only after this. Without workers, the gateway client conn
 2. It then calls `on_change`, which puts a `task_update` or `task_end` event on every websocket's bounded queue. A socket whose queue fills is closed.
 3. `feed_socket` sends each queue in order. The dashboard upserts tasks by key.
 
-Log lines go on a bounded queue and are written in batches; overflow is counted in `dropped_logs`. States are never stored: `StateFeed` publishes the latest value of each, throttled, only while someone listens.
+Log lines reach the live feed at once. For storage they go on a bounded queue, and overflow is counted in `dropped_logs`; the writer stores a line `[daemon.logs] batch_interval` (5 s) after it was logged, with every line queued since, in one commit. A stop and the API reads that return stored logs or log counts write the queue first. A crash loses up to that interval of stored lines. States are never stored: `StateFeed` publishes the latest value of each, throttled, only while someone listens.
 
 ## engine.db
 
