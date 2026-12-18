@@ -1,13 +1,16 @@
 """Metrics storage: windows, tiers, rollup, prune, max_series and the sink."""
 
+import logging
+import sqlite3
+
 import pytest
 import pytest_asyncio
 
 from tribulnation.engine.config import DaemonConfig
-from tribulnation.engine.manager import metrics_store
 from tribulnation.engine.manager.metrics_sink import MetricsSink
 from tribulnation.engine.manager.metrics_store import MetricsStore, metrics_path
 from tribulnation.engine.manager.store import JOURNAL_SIZE_LIMIT, WAL_AUTOCHECKPOINT
+from tribulnation.engine.manager.metrics_window import Win
 from tribulnation.engine.metrics import Counter, Gauge, Histogram, registry
 
 C = Counter('count', name='s.c')
@@ -197,8 +200,7 @@ async def test_max_series_refuses_into_dropped(sink):
 
 
 @pytest.mark.asyncio
-async def test_max_series_evicts_series_idle_for_a_day(sink, monkeypatch):
-  monkeypatch.setattr(metrics_store, 'PRUNE_BATCH', 1)  # evict deletes in batches
+async def test_max_series_evicts_series_idle_for_a_day(sink):
   s, clock = sink
   await s.ingest(
     'manager', T0 + 2, frame(*[lambda i=i: G.of(f'p/{i}').set(1) for i in range(5)])
@@ -213,9 +215,7 @@ async def test_max_series_evicts_series_idle_for_a_day(sink, monkeypatch):
   await s.ingest('manager', late, frame(lambda: G.of('p/new').set(1)))
   assert s.dropped == 0 and old not in s.live
   assert {k[3] for k in s.store.ids} == {'p/1', 'p/2', 'p/3', 'p/4', 'p/new'}
-  assert (
-    await s.store.scalar('SELECT COUNT(*) FROM metric_points WHERE series=?', old) == 0
-  )
+  assert old not in s.store.ids.values()  # its points expire with their tiers
 
 
 @pytest.mark.asyncio
@@ -389,3 +389,91 @@ async def test_quantiles_past_the_range_are_clipped(sink):
   [live] = [v for v in s.live.values() if v.key[1] == 's.e']
   got = summary(s, live, T0 + 3)
   assert got['p99'] == 40 and got['clip'] == {'p99': 'over'}
+
+
+def win(n: int, value: float, last: float | None) -> Win:
+  w = Win()
+  w.add(n, value, value, value, last, None)
+  return w
+
+
+KEY = ('manager', 's.g', 'h', '', '', '', '', '', '', 'p')
+OLD_POINTS = """CREATE TABLE metric_points (series INTEGER, tier INTEGER, ts INTEGER, n INTEGER,
+  sum REAL, min REAL, max REAL, last REAL, buckets BLOB, PRIMARY KEY (series, tier, ts)) WITHOUT ROWID;
+INSERT INTO metric_points VALUES (1, 10, 0, 1, 1, 1, 1, 1, NULL);"""
+OLD_INDEX = 'CREATE INDEX metric_points_tier_ts ON metric_points (tier, ts)'
+
+
+@pytest.mark.asyncio
+async def test_older_layout_is_reset_and_a_rebuilt_index_dropped(tmp_path, caplog):
+  path = tmp_path / 'm.db'
+  # the series-first key: history reset, with a warning
+  with sqlite3.connect(path) as db:
+    db.executescript(OLD_POINTS)
+  store = MetricsStore(path)
+  with caplog.at_level(logging.WARNING):
+    await store.open()
+  assert 'older layout' in caplog.text and await store.points(10, 0, 10) == []
+  sid = await store.series_id(KEY, 'gauge')
+  await store.write(10, [(sid, 0, win(1, 1, 1))])
+  await store.close()
+  with sqlite3.connect(path) as db:  # what an older release does after a rollback
+    db.execute(OLD_INDEX)
+  caplog.clear()
+  store = MetricsStore(path)
+  await store.open()
+  try:
+    assert caplog.text == '' and len(await store.points(10, 0, 10, [sid])) == 1
+    index = "SELECT count(*) FROM sqlite_master WHERE name='metric_points_tier_ts'"
+    assert await store.scalar(index) == 0
+  finally:
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_rollup_last_is_the_latest_live_window(tmp_path):
+  store = MetricsStore(tmp_path / 'm.db')
+  await store.open()
+  try:
+    sid = await store.series_id(KEY, 'gauge')
+    windows = [(sid, 0, win(1, 1, 5)), (sid, 10, win(1, 2, 7)), (sid, 20, Win())]
+    await store.write(10, windows)
+    await store.rollup(10, 60, 0)
+    [(_, _, w)] = await store.points(60, 0, 60)
+    assert (w.n, w.sum, w.min, w.max, w.last) == (2, 3, 1, 2, 7)
+  finally:
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_series_without_points_are_swept_hourly(tmp_path):
+  store = MetricsStore(tmp_path / 'm.db')
+  await store.open()
+  try:
+    a = await store.series_id(KEY, 'gauge')
+    assert await store.prune(T0) == [a]
+    b = await store.series_id(KEY[:-1] + ('q',), 'gauge')
+    assert await store.prune(T0 + 60) == []  # swept less than an hour ago
+    assert await store.prune(T0 + 3600) == [b]
+  finally:
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_evicted_ids_are_never_reused(tmp_path):
+  path = tmp_path / 'm.db'
+  store = MetricsStore(path)
+  await store.open()
+  a = await store.series_id(KEY, 'gauge')
+  await store.write(3600, [(a, 0, win(1, 1, 1))])
+  assert await store.evict(T0, set()) == [a]
+  await store.close()
+  store = MetricsStore(path)
+  await store.open()
+  try:
+    b = await store.series_id(KEY, 'gauge')
+    assert b > a and await store.points(3600, 0, 3600, [b]) == []
+    await store.prune(T0)  # the orphan point expires with its tier
+    assert await store.scalar('SELECT COUNT(*) FROM metric_points') == 0
+  finally:
+    await store.close()

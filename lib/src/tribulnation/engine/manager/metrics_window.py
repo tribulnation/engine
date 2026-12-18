@@ -69,7 +69,13 @@ class Win:
 
   @classmethod
   def of_db(
-    cls, n: int, total: float, lo: float, hi: float, last: float, blob: bytes | None
+    cls,
+    n: int,
+    total: float,
+    lo: float,
+    hi: float,
+    last: float | None,
+    blob: bytes | None,
   ):
     win = cls()
     win.add(n, total, lo, hi, last, buckets.unpack(blob))
