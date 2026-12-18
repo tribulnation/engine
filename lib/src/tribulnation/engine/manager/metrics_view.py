@@ -331,7 +331,8 @@ async def history(
       await asyncio.sleep(0)
     bounds = sink.bounds(key)
     live = sink.series(sid)
-    assert live is not None
+    if live is None or live.key != key:
+      continue  # evicted while the points loaded
     fields = series_fields(sink, live)
     del fields['metric']
     entry: dict[str, Any] = {

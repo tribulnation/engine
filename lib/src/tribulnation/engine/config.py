@@ -138,6 +138,8 @@ class DaemonConfig(ConfigModel):
     max_series: int = pydantic.Field(default=5000, gt=0)
     """Series stored at most, and open per process; new ones past it go to ``metrics.dropped``.
 
+    At the cap, the store first deletes every series without a row for 24 h.
+
     At the default tiers a series keeps 2,520 points: 5,000 series is about
     1 GB on disk and 140 MB of manager memory."""
 

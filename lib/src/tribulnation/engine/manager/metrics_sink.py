@@ -29,6 +29,8 @@ SPARK = 15 * 60
 RECENT = 60
 """Seconds of closed windows behind a series' current value."""
 PRUNE_INTERVAL = 60.0
+IDLE = 86_400
+"""Seconds without a row before a series is evicted to make room past `max_series`."""
 QUEUE_SIZE = 256
 
 Frame = tuple[str, float, list[Row]]
@@ -97,6 +99,10 @@ class MetricsSink:
   pending_meta: dict[int, dict[str, Any]] = field(default_factory=dict)
   """Series metadata changed since it was saved."""
   dropped: int = 0
+  evict_after: float = float('-inf')
+  """No eviction before this wall time: set an hour ahead when none was idle."""
+  refused: set[str] = field(default_factory=set)
+  """Metrics already logged as refused at `max_series`."""
   failed: bool = False
   """Set when the store failed: the sink then only keeps live windows."""
   worker: 'asyncio.Task[None] | None' = None
@@ -195,6 +201,8 @@ class MetricsSink:
         sid = self.store.ids.get(key)
         if sid is None and not self.failed:
           sid = await self.store.series_id(key, kind)
+          if sid is None and await self.evict(ts):
+            sid = await self.store.series_id(key, kind)
       except Exception:
         log.exception('metrics store failed: keeping live windows only')
         self.failed = True
@@ -204,6 +212,15 @@ class MetricsSink:
       if sid is None:
         self.dropped += 1
         METRICS_DROPPED.of().inc()
+        if metric not in self.refused:
+          self.refused.add(metric)
+          log.warning(
+            'metrics: max_series (%d) is full of series seen within %d h; '
+            'new series of %s go to metrics.dropped',
+            self.store.config.max_series,
+            IDLE // 3600,
+            metric,
+          )
         continue
       await self.define(metric, def_hash)
       live = self.series(sid)
@@ -219,6 +236,22 @@ class MetricsSink:
         live.open, live.open_ts = Win(), max(bucket, live.closed_ts + self.step)
       live.open.add_row(row)
     await self.write_pending()
+
+  async def evict(self, now: float) -> bool:
+    """Delete every series without a row for `IDLE`, to make room past `max_series`."""
+    if now < self.evict_after:
+      return False
+    keep = {
+      sid
+      for sid, live in self.live.items()
+      if live.open is not None or now - live.seen <= IDLE
+    }
+    gone = await self.store.evict(now - IDLE, keep)
+    for sid in gone:
+      self.live.pop(sid, None)
+    if not gone:
+      self.evict_after = now + 3600
+    return bool(gone)
 
   async def define(self, metric: str, def_hash: str):
     """Keep the definition of a newly seen (metric, def_hash), here and in `metric_defs`."""

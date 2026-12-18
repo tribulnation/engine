@@ -137,7 +137,7 @@ class MetricsStore:
   # Series and definitions
 
   async def series_id(self, key: SeriesKey, kind: str) -> int | None:
-    """The id of a series, created on first sight; None past `max_series`."""
+    """The id of a series, created on first sight; None past `max_series` (see `evict`)."""
     if (id := self.ids.get(key)) is not None:
       return id
     if len(self.ids) >= self.config.max_series:
@@ -297,28 +297,56 @@ class MetricsStore:
     Returns the deleted series ids: `max_series` counts series with points only.
     """
     for step, tier_keep in self.tiers:
-      while True:
-        cursor = await self.conn.execute(
-          """DELETE FROM metric_points WHERE (series, tier, ts) IN (
-               SELECT series, tier, ts FROM metric_points WHERE tier=? AND ts<? LIMIT ?)""",
-          (step, now - tier_keep, PRUNE_BATCH),
-        )
-        await self.conn.commit()
-        if cursor.rowcount < PRUNE_BATCH:
-          break
-        await asyncio.sleep(0)
+      await self.delete_points('tier=? AND ts<?', step, now - tier_keep)
     async with self.conn.execute(
       """SELECT id FROM metric_series WHERE NOT EXISTS (
            SELECT 1 FROM metric_points WHERE series = metric_series.id)"""
     ) as cursor:
       gone = [int(id) async for (id,) in cursor if id not in keep]
+    await self.delete(gone)
+    return gone
+
+  async def evict(self, before: float, keep: set[int]) -> list[int]:
+    """Delete the series with no point in the coarsest tier from `before` on, but those in `keep`.
+
+    The coarsest tier holds every series' history up to the last roll, so
+    `keep` must hold the series with a row since. Returns the deleted ids.
+    """
+    step, _ = self.tiers[-1]
+    async with self.conn.execute(
+      'SELECT DISTINCT series FROM metric_points WHERE tier=? AND ts>=?',
+      (step, before - step),
+    ) as cursor:
+      keep = keep | {int(id) async for (id,) in cursor}
+    gone = [id for id in self.keys if id not in keep]
     if gone:
-      await self.conn.executemany(
-        'DELETE FROM metric_series WHERE id=?', [(id,) for id in gone]
+      await self.delete_points(
+        'series IN (SELECT value FROM json_each(?))', json.dumps(gone)
+      )
+    await self.delete(gone)
+    return gone
+
+  async def delete_points(self, where: str, *args: Any):
+    """Delete the points matching `where` in batches, yielding between them."""
+    while True:
+      cursor = await self.conn.execute(
+        f"""DELETE FROM metric_points WHERE (series, tier, ts) IN (
+             SELECT series, tier, ts FROM metric_points WHERE {where} LIMIT ?)""",
+        (*args, PRUNE_BATCH),
       )
       await self.conn.commit()
-      for id in gone:
+      if cursor.rowcount < PRUNE_BATCH:
+        break
+      await asyncio.sleep(0)
+
+  async def delete(self, ids: list[int]):
+    """Delete series rows and forget them; their points must be gone."""
+    if ids:
+      await self.conn.executemany(
+        'DELETE FROM metric_series WHERE id=?', [(id,) for id in ids]
+      )
+      await self.conn.commit()
+      for id in ids:
         key, _ = self.keys.pop(id)
         self.ids.pop(key, None)
         self.meta.pop(id, None)
-    return gone

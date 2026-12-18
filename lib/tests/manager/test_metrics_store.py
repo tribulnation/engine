@@ -4,6 +4,7 @@ import pytest
 import pytest_asyncio
 
 from tribulnation.engine.config import DaemonConfig
+from tribulnation.engine.manager import metrics_store
 from tribulnation.engine.manager.metrics_sink import MetricsSink
 from tribulnation.engine.manager.metrics_store import MetricsStore, metrics_path
 from tribulnation.engine.metrics import Counter, Gauge, Histogram, registry
@@ -171,6 +172,85 @@ async def test_max_series_refuses_into_dropped(sink):
   await s.ingest('manager', T0 + 2, rows)
   assert len(s.store.ids) == 5
   assert s.dropped == 3
+
+
+@pytest.mark.asyncio
+async def test_max_series_evicts_series_idle_for_a_day(sink, monkeypatch):
+  monkeypatch.setattr(metrics_store, 'PRUNE_BATCH', 1)  # evict deletes in batches
+  s, clock = sink
+  await s.ingest(
+    'manager', T0 + 2, frame(*[lambda i=i: G.of(f'p/{i}').set(1) for i in range(5)])
+  )
+  await s.close_due(T0 + 30)
+  await s.write_pending()
+  old = s.store.ids[next(k for k in s.store.ids if k[3] == 'p/0')]
+  clock.now = late = T0 + 86_400 + 60
+  await s.ingest(
+    'manager', late, frame(*[lambda i=i: G.of(f'p/{i}').set(2) for i in range(1, 5)])
+  )
+  await s.ingest('manager', late, frame(lambda: G.of('p/new').set(1)))
+  assert s.dropped == 0 and old not in s.live
+  assert {k[3] for k in s.store.ids} == {'p/1', 'p/2', 'p/3', 'p/4', 'p/new'}
+  assert (
+    await s.store.scalar('SELECT COUNT(*) FROM metric_points WHERE series=?', old) == 0
+  )
+
+
+@pytest.mark.asyncio
+async def test_max_series_after_restart_refuses_then_evicts(tmp_path, caplog):
+  clock = Clock()
+  config = DaemonConfig.MetricsConfig(max_series=1)
+
+  async def opened() -> MetricsSink:
+    s = MetricsSink(
+      MetricsStore(tmp_path / 'm.db', config), resolve=DEFS.get, clock=clock
+    )
+    await s.open()
+    assert s.worker is not None
+    s.worker.cancel()
+    return s
+
+  s = await opened()
+  await s.ingest('manager', T0 + 2, frame(lambda: G.of('p/a').set(1)))
+  await s.close()
+  clock.now = T0 + 3600
+  s = await opened()  # p/a is known from its stored points only
+  try:
+    for _ in range(2):
+      await s.ingest('manager', clock.now, frame(lambda: G.of('p/b').set(1)))
+    assert s.dropped == 2 and [k[3] for k in s.store.ids] == ['p/a']
+    assert sum('max_series' in r.getMessage() for r in caplog.records) == 1
+    clock.now = T0 + 86_400 + 3 * 3600
+    await s.ingest('manager', clock.now, frame(lambda: G.of('p/b').set(1)))
+    assert s.dropped == 2 and [k[3] for k in s.store.ids] == ['p/b']
+  finally:
+    await s.close()
+
+
+@pytest.mark.asyncio
+async def test_history_skips_a_series_evicted_while_loading(sink, monkeypatch):
+  from tribulnation.engine.manager.metrics_view import history
+
+  s, clock = sink
+  await s.ingest(
+    'manager', T0 + 2, frame(*[lambda i=i: G.of(f'p/{i}').set(1) for i in range(5)])
+  )
+  await s.close_due(T0 + 30)
+  await s.write_pending()
+  victim = s.store.ids[next(k for k in s.store.ids if k[3] == 'p/0')]
+  points = s.store.points
+
+  async def evicting(*args):
+    found = await points(*args)
+    keep = set(s.store.keys) - {victim}
+    assert await s.store.evict(T0 + 86_400, keep) == [victim]
+    s.live.pop(victim, None)
+    return found
+
+  monkeypatch.setattr(s.store, 'points', evicting)
+  clock.now = T0 + 60
+  out = await history(s, 's.g', {}, T0, T0 + 60, clock.now)
+  assert sorted(e['task'] for e in out['series']) == ['p/1', 'p/2', 'p/3', 'p/4']
 
 
 @pytest.mark.asyncio
