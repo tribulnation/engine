@@ -7,7 +7,7 @@ that key, in order; this worker runs the RPCs it sends, attributed to the
 attempt they name, and forwards the Stream events it subscribes to.
 """
 
-from typing_extensions import TYPE_CHECKING, Any, Iterable
+from typing_extensions import TYPE_CHECKING, Any, Callable, Iterable
 from contextvars import Context
 from dataclasses import dataclass, field
 from functools import partial
@@ -50,6 +50,8 @@ class Forwarder:
   connection: Connection
   id: int
   publisher: LocalPublisher[Any]
+  forget: Callable[[], object]
+  """Drops it from `Serving.forwarders`: the subscriber won't `unsubscribe` after `end`."""
 
   def push(self, item: Any, /) -> bool:
     """Send an event; fail the subscription if it can't, or the connection is backed up."""
@@ -65,6 +67,7 @@ class Forwarder:
 
   def fail(self, exc: Exception, /):
     """End the subscription with `exc`."""
+    self.forget()
     self.connection.send('end', self.id, portable(exc))
 
 
@@ -231,7 +234,8 @@ class Serving:
       connection.send('end', id, error)
       return
     publisher = attempt.publishers[stream]
-    forwarder = Forwarder(connection, id, publisher)
+    forget = partial(self.forwarders.pop, (connection, id), None)
+    forwarder = Forwarder(connection, id, publisher, forget)
     publisher.attach(forwarder)
     self.forwarders[(connection, id)] = forwarder
 
