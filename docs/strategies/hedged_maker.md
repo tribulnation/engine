@@ -1,0 +1,154 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><a href="../index.md">Docs</a></td>
+<td align="center"><a href="../tutorial/index.md">Tutorial</a></td>
+<td align="center"><a href="../concepts/index.md">Concepts</a></td>
+<td align="center"><b>Strategies</b></td>
+<td align="center"><a href="../reference/index.md">Reference</a></td>
+<td align="center"><a href="../internals/index.md">Internals</a></td>
+</tr></table>
+<!-- /github-only -->
+
+# Hedged Maker
+
+> [!NOTE]
+> <!-- tldr -->
+> `hedged-maker` enters or exits a funding-arbitrage pair between two perp markets of the same asset as a maker. It rests a post-only quote on one market at a fixed edge against the other's price, and hedges each fill on the other market.
+
+```bash
+# Bid for a 5000 USD long on hl::BTC, 10 bps under lighter::BTC's best bid, hedged short on lighter::BTC
+tn engine task start hedged-maker btc -p market=hl::BTC -p hedge=lighter::BTC -p side=buy -p size=5000 -p slice=500 -p edge_bps=10
+```
+
+> [!IMPORTANT]
+> The strategy treats its two markets on the account as its own. Don't hold other positions or orders on `market` or `hedge` in that account while it runs: it reads both positions when it starts, hedges on `hedge` whatever leaves them unmatched, and cancels every open order on `market` when it starts and stops.
+
+> [!NOTE]
+> Both venues must confirm orders (`place_order(confirm=)`, SDK 4.6 and later); the task refuses to start otherwise.
+
+## Params
+
+| Param | Default | What it is |
+| --- | --- | --- |
+| `market` | required | Market it quotes on |
+| `hedge` | required | Market where each fill on `market` is hedged, with `MARKET` orders |
+| `side` | required | `buy` or `sell` on `market` |
+| `size` | required | Position on `market` to stop at, as notional in `side`'s direction, in quote at the current price |
+| `slice` | required | Notional of the quote, in quote |
+| `edge_bps` | `10` | Quote this far better than `hedge`'s best price, in basis points |
+| `requote_bps` | `2` | Move the quote once its price is this far from where it should be, in basis points |
+| `slippage` | `0.005` | Worst hedge price, as a fraction beyond `hedge`'s best price (`0.005` is 0.5%) |
+| `max_margin_ratio` | `0.5` | Pause while either venue's maintenance margin is above this share of its equity (`1` is liquidation) |
+
+The edge is gross: set `edge_bps` above the maker fee on `market` plus the taker fee on `hedge`, plus what you want to earn.
+
+## States and Streams
+
+| Member | What it is |
+| --- | --- |
+| `orders` | The resting quote, if any: id, price, signed quantity |
+| `paused` | Why it opens no new risk (tight margin, or a hedge it could not confirm); empty while it may |
+| `fills` (Stream) | Fills on both markets, with price, signed quantity, maker flag and time |
+
+## How it behaves
+
+1. On every book of `hedge` it works out the quote: buying, `edge_bps` under `hedge`'s best bid, rounded down to the tick; selling, `edge_bps` over its best ask, rounded up. A quote already resting within `requote_bps` of that price stays; otherwise it is cancelled and placed again, post-only. A post-only quote that would cross `market`'s book is refused by the venue and tried again on the next book.
+2. The quote is `slice` worth, cut to what is left of `size` and to the [margin limits](hedged_taker.md#margin), which are the same as `hedged-taker`'s. `size` is a target position, read from the venue at start and then moved by each fill, so a restart carries on from what the account holds; the other `side` with a lower `size` exits.
+3. Each fill of the quote, from the trades stream of `market`, is hedged on `hedge` as described in [Hedging](hedged_taker.md#hedging). After any fill the quote is replaced on the next book, and none rests while a fill is not hedged; `orders` follows. Before placing a new quote it reads the position from the venue, and waits while a fill has not yet come through the trades stream, so a late fill is never quoted over.
+4. Starting and stopping the task cancel every open order on `market` (see [Hedging](hedged_taker.md#hedging)).
+
+## Source
+
+`tribulnation/strategies/hedged_maker.py`:
+
+```python
+"""Hedged maker: quote one perp market at a fixed edge against another's price, and hedge each fill on the other."""
+
+from decimal import Decimal
+
+from tribulnation.engine import Process, RestartPolicy, State
+from tribulnation.sdk import OrderRejected
+from tribulnation.sdk.market import Book, OrderState
+
+from tribulnation.strategies.hedge import BPS, Hedged, HedgedParams
+
+
+class HedgedMakerParams(HedgedParams):
+  """The two markets, the direction, the edge to quote at, and the size and margin limits."""
+
+  requote_bps: Decimal = Decimal(2)
+  """Move the quote once its price is this far from where it should be, in basis points."""
+
+
+class HedgedMaker(Hedged[HedgedMakerParams], name='hedged-maker'):
+  """Rest a post-only quote of `slice` on `market`, `edge_bps` better than `hedge`'s best price, until the position reaches `size`; each fill is hedged on `hedge`."""
+
+  Params = HedgedMakerParams
+  restart = RestartPolicy(on='error', delay=5.0)
+  orders = State[tuple[OrderState, ...]](())
+  """The resting quote, if any."""
+  quoted_at: Decimal | None = None
+  """Position on `market` when the quote was placed; any fill replaces the quote."""
+
+  def on_fill(self, qty: Decimal):
+    """Count the fill and wake the hedger."""
+    self.position += qty
+    self.unhedged -= qty
+    self.hedger.wake()
+
+  @Process.loop()
+  async def quote(self):
+    """Requote on every book of `hedge`."""
+    await self.live.wait()
+    async with self.hedge.depth_stream(levels=1) as books:
+      async for book in books:
+        await self.requote(book)
+
+  async def requote(self, book: Book):
+    """Keep the quote while nothing filled and its price is within `requote_bps`; else cancel it and quote again while the limits allow."""
+    best = book.bids if self.sign > 0 else book.asks
+    price = self.edge_price(best[0].price) if best else None
+    qty = await self.order_qty(price) if price else None
+    kept = self.orders() and self.position == self.quoted_at
+    if price and qty and kept:
+      if abs(self.orders()[0].price - price) * BPS <= price * self.params.requote_bps:
+        return
+    await self.cancel()
+    if price and qty:
+      # Quote again only once every fill of the old quote has come through the trades stream.
+      held = await self.market.position()
+      if held.size == self.position and (qty := await self.order_qty(price)):
+        await self.place_quote(price=price, qty=self.sign * qty)
+
+  async def place_quote(self, *, price: Decimal, qty: Decimal):
+    """Place a post-only quote of signed `qty` at `price` and publish it in `orders`."""
+    position = self.position
+    try:
+      response = await self.market.place_order(
+        {'qty': qty, 'price': price, 'type': 'POST_ONLY'}
+      )
+    except OrderRejected as e:
+      self.log.debug('quote at %s rejected: %s', price, e)
+    else:
+      quote = OrderState(
+        id=response.id, price=price, qty=qty, filled_qty=Decimal(0), active=True
+      )
+      self.orders.set((quote,))
+      self.quoted_at = position
+
+  async def cancel(self):
+    """Cancel the resting quote, if any."""
+    if self.orders():
+      await self.market.cancel_open_orders()
+      self.orders.set(())
+```
+
+The shared base `tribulnation/strategies/hedge.py` is listed under [Hedged Taker](hedged_taker.md#source).
+
+<!-- next -->
+
+---
+
+← [Hedged Taker](hedged_taker.md) · **Next:** [Reference](../reference/index.md) →
+
+<!-- /next -->

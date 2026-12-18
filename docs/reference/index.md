@@ -21,6 +21,6 @@
 
 ---
 
-← [Strategies DCA](../strategies/dca.md) · **Next:** [CLI](cli.md) →
+← [Strategies Hedged Maker](../strategies/hedged_maker.md) · **Next:** [CLI](cli.md) →
 
 <!-- /next -->
