@@ -9,6 +9,9 @@ import logging
 logger = logging.getLogger('tribulnation.engine.diagnostics')
 """The diagnostics logger, shown at every verbosity, so the settings land next to the summaries."""
 
+frozen = 0
+"""Objects moved to the permanent generation by `collect_and_freeze`, counted once at the freeze."""
+
 
 @asynccontextmanager
 async def tuned_gc(
@@ -36,8 +39,7 @@ async def tuned_gc(
   if thresholds is not None:
     gc.set_threshold(*thresholds)
   if freeze and not freeze_delay:
-    gc.collect()
-    gc.freeze()
+    collect_and_freeze()
     freeze = False
   pending = f' (freeze in {freeze_delay:g}s)' if freeze else ''
   logger.info('gc settings: %s%s', format_gc_settings(), pending)
@@ -55,15 +57,27 @@ async def tuned_gc(
 async def freeze_gc(*, delay: float):
   """After `delay` seconds, collect, freeze the survivors and log the settings."""
   await asyncio.sleep(delay)
-  gc.collect()
-  gc.freeze()
+  collect_and_freeze()
   logger.info('gc settings: %s', format_gc_settings())
 
 
+def collect_and_freeze():
+  """Collect, freeze the survivors and store the frozen count for `format_gc_settings`."""
+  global frozen
+  gc.collect()
+  gc.freeze()
+  frozen = gc.get_freeze_count()
+
+
 def format_gc_settings() -> str:
-  """The GC settings in effect, e.g. `thresholds=700/10/100 frozen=412.3k`."""
+  """The GC settings in effect, e.g. `thresholds=700/10/100 frozen=412.3k`.
+
+  `frozen` is the count `collect_and_freeze` stored: on CPython 3.12
+  `gc.get_freeze_count()` walks the whole permanent generation, too slow for
+  every diagnostics summary.
+  """
   t0, t1, t2 = gc.get_threshold()
-  return f'thresholds={t0}/{t1}/{t2} frozen={format_count(gc.get_freeze_count())}'
+  return f'thresholds={t0}/{t1}/{t2} frozen={format_count(frozen)}'
 
 
 def format_count(n: int) -> str:
