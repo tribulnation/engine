@@ -6,14 +6,17 @@ import logging
 
 import pytest
 
-from tribulnation.engine.gc_tuning import format_gc_settings, tuned_gc
+from tribulnation.engine import gc_tuning
+from tribulnation.engine.diagnostics import Instrumentation
+from tribulnation.engine.gc_tuning import format_gc_settings, freeze_gc, tuned_gc
 
 
 @pytest.fixture(autouse=True)
-def restore_gc():
+def restore_gc(monkeypatch: pytest.MonkeyPatch):
   """Start unfrozen; afterwards unfreeze and restore the thresholds."""
   thresholds = gc.get_threshold()
   gc.unfreeze()
+  monkeypatch.setattr(gc_tuning, 'frozen', 0)
   yield
   gc.unfreeze()
   gc.set_threshold(*thresholds)
@@ -49,6 +52,7 @@ async def test_thresholds_apply_at_once_and_freeze_waits_for_the_delay(
 async def test_a_zero_delay_freezes_before_the_body():
   async with tuned_gc(thresholds=None, freeze=True, freeze_delay=0):
     assert gc.get_freeze_count() > 0
+    assert gc_tuning.frozen > 0  # the worker's summary reports it
     assert not gc_tasks()
 
 
@@ -76,3 +80,22 @@ async def test_without_settings_nothing_changes():
 def test_format_gc_settings():
   gc.set_threshold(700, 10, 100)
   assert format_gc_settings().startswith('thresholds=700/10/100 frozen=')
+
+
+@pytest.mark.asyncio
+async def test_settings_report_the_count_stored_at_the_freeze(
+  monkeypatch: pytest.MonkeyPatch,
+):
+  assert format_gc_settings().endswith(' frozen=0')
+  running = [{'n': i} for i in range(2000)]  # objects of the started tasks
+  await freeze_gc(delay=0)
+  stored = gc_tuning.frozen
+  assert stored >= len(running)
+
+  def walk() -> int:
+    raise AssertionError('get_freeze_count walks the permanent generation')
+
+  monkeypatch.setattr(gc, 'get_freeze_count', walk)
+  async with Instrumentation(interval=3600, metrics=False) as instrumentation:
+    window = instrumentation.take()
+  assert window['gc_settings'].endswith(f' frozen={gc_tuning.format_count(stored)}')

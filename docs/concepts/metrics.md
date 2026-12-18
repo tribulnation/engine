@@ -119,7 +119,7 @@ When the lag probe is more than 50 ms late, a background thread samples the even
 
 ## Tuning the loop
 
-`[daemon] loop = "uvloop"` runs the engine's processes on uvloop, which needs the `uvloop` extra. `[daemon.gc]` sets the collector's `thresholds` (default `[700, 10, 100]`, so gen-2 collections are about ten times rarer than CPython's), then after `freeze_delay` (60 s) collects and calls `gc.freeze()`, so full collections skip long-lived objects. Workers freeze at once, before any task runs, since a frozen task attempt is never freed after a restart. `freeze_after_startup = false` skips the freeze.
+`[daemon] loop = "uvloop"` runs the engine's processes on uvloop, which needs the `uvloop` extra. `[daemon.gc]` sets the collector's `thresholds` (default `[700, 10, 100]`, so gen-2 collections are about ten times rarer than CPython's), then after `freeze_delay` (60 s) collects and calls `gc.freeze()`, so full collections skip long-lived objects. Workers freeze at once, before any task runs, since a frozen task attempt is never freed after a restart. `freeze_after_startup = false` skips the freeze. The summary's `frozen` is the number of objects frozen then, counted once.
 
 <!-- next -->
 
