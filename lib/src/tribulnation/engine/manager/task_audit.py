@@ -110,8 +110,9 @@ async def audited(
 ) -> AsyncIterator[None]:
   """Record the action before it runs, and its outcome after.
 
-  The first write fails closed: without its record, the action doesn't run. A
-  failed outcome write is logged and never replaces the action's own result.
+  The first write fails closed for a start or restart: without its record, the
+  action doesn't run. A stop always goes through: its failed record is logged.
+  A failed outcome write is logged and never replaces the action's own result.
   """
   entry = TaskAuditEntry(
     ts=datetime.now(timezone.utc),
@@ -122,7 +123,18 @@ async def audited(
     door=who.door,
     params=bounded(params),
   )
-  row = await insert(store, entry)
+  try:
+    row = await insert(store, entry)
+  except Exception:
+    if action != 'stop':
+      raise
+    logger.exception(
+      'task audit: stop %s/%s by %s not recorded; stopping anyway',
+      process,
+      id,
+      who.actor,
+    )
+    row = None
   try:
     yield
     entry.outcome = 'done'
@@ -131,7 +143,8 @@ async def audited(
     raise
   finally:
     try:
-      await update(store, row, entry)
+      if row is not None:
+        await update(store, row, entry)
     except Exception:
       logger.exception(
         'task audit: outcome of %s %s/%s not recorded', action, process, id
