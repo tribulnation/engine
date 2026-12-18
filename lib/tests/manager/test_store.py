@@ -7,7 +7,13 @@ import sqlite3
 
 import pytest
 
-from tribulnation.engine.manager.store import AttemptRecord, LogRecord, Store
+from tribulnation.engine.manager.store import (
+  JOURNAL_SIZE_LIMIT,
+  WAL_AUTOCHECKPOINT,
+  AttemptRecord,
+  LogRecord,
+  Store,
+)
 from tribulnation.engine.process import BaseParams, TaskInfo
 from tribulnation.engine.runtime import LogEntry
 
@@ -53,6 +59,29 @@ BASE = TaskInfo(
 def task_info(**changes: Any) -> TaskInfo:
   """A task snapshot of `worker/one`, with some fields changed."""
   return replace(BASE, **changes)
+
+
+async def pragmas(store: Store) -> dict[str, Any]:
+  """The journal and checkpoint settings of the store's connection."""
+  names = ('journal_mode', 'synchronous', 'wal_autocheckpoint', 'journal_size_limit')
+  values = {}
+  for name in names:
+    async with store.conn.execute(f'PRAGMA {name}') as cur:
+      row = await cur.fetchone()
+    assert row is not None
+    values[name] = row[0]
+  return values
+
+
+@pytest.mark.asyncio
+async def test_open_sets_wal_and_checkpoint_pragmas(tmp_path):
+  async with Store(tmp_path / 'engine.db') as store:
+    assert await pragmas(store) == {
+      'journal_mode': 'wal',
+      'synchronous': 1,  # NORMAL
+      'wal_autocheckpoint': WAL_AUTOCHECKPOINT,
+      'journal_size_limit': JOURNAL_SIZE_LIMIT,
+    }
 
 
 @pytest.mark.asyncio

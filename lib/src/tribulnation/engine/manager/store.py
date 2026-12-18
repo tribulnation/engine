@@ -14,6 +14,32 @@ from tribulnation.engine.runtime import LogEntry
 from .schema import json_adapter, migrate
 from .wire import AttemptData, LogData, TaskHistory
 
+WAL_AUTOCHECKPOINT = 16_000
+"""WAL pages (4 KiB) a commit lets accumulate before it checkpoints them: about 64 MB.
+
+SQLite's default of 1000 pages copies the same hot b-tree pages back into the
+database every few seconds at the manager's write rate. A larger WAL merges more
+rewrites of a page into one checkpoint write."""
+JOURNAL_SIZE_LIMIT = 128 * 1024 * 1024
+"""Bytes the WAL file is cut back to once a checkpoint restarts it.
+
+Above the steady-state WAL (`WAL_AUTOCHECKPOINT` pages plus the commit that
+crosses it), so a normal cycle reuses the file; a WAL that grew past it while a
+reader held old pages shrinks again instead of keeping its high-water mark."""
+
+
+async def tune(db: aiosqlite.Connection):
+  """Set a manager database to WAL, `synchronous=NORMAL` and the checkpoint settings above.
+
+  With WAL, NORMAL syncs only at checkpoints, not on every commit: a process
+  crash loses nothing, an OS crash or power loss can drop the last commits but
+  never corrupts the database.
+  """
+  await db.execute('PRAGMA journal_mode=WAL')
+  await db.execute('PRAGMA synchronous=NORMAL')
+  await db.execute(f'PRAGMA wal_autocheckpoint={WAL_AUTOCHECKPOINT}')
+  await db.execute(f'PRAGMA journal_size_limit={JOURNAL_SIZE_LIMIT}')
+
 
 @dataclass(frozen=True, kw_only=True)
 class AttemptRecord:
@@ -62,7 +88,7 @@ class Store:
     """Connect, migrate the schema, and close out what a previous engine left active."""
     self.db = await aiosqlite.connect(self.path)
     self.db.row_factory = aiosqlite.Row
-    await self.db.execute('PRAGMA journal_mode=WAL')
+    await tune(self.db)
     await migrate(self.db)
     stamp = to_text(datetime.now(timezone.utc))
     await self.db.execute(

@@ -13,6 +13,7 @@ from tribulnation.engine.config import DaemonConfig
 from tribulnation.engine.metrics import buckets
 
 from .metrics_window import Win
+from .store import tune
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metric_series (
@@ -111,8 +112,7 @@ class MetricsStore:
 
   async def open(self):
     self.db = await aiosqlite.connect(self.path)
-    await self.db.execute('PRAGMA journal_mode=WAL')
-    await self.db.execute('PRAGMA synchronous=NORMAL')
+    await tune(self.db)
     async with self.db.execute('PRAGMA table_info(metric_series)') as cursor:
       columns = {row[1] async for row in cursor}
     if columns and 'host' not in columns:
