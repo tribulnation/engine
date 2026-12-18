@@ -300,6 +300,24 @@ async def test_summary_counts_only_the_last_minute(sink):
 
 
 @pytest.mark.asyncio
+async def test_zero_once_a_minute_shows_flat_zero(sink):
+  """A counter's 0 sent once a minute (a task's lifecycle zeros): the view shows 0 and a flat history."""
+  from tribulnation.engine.manager.metrics_view import history, series_data
+
+  s, clock = sink
+  for i in range(1, 600):  # 20 minutes of 2 s flushes, a zero every 30th
+    clock.now = T0 + 2 * i
+    await s.ingest('manager', clock.now, frame(lambda: C.of('p/a').inc(0)) if i % 30 == 0 else [])
+    await s.close_due(clock.now)
+  now = clock.now
+  [series] = await series_data(s, now, {'p/a'})
+  assert series['value'] == 0.0 and series['stale'] is False
+  assert len(series['spark']) >= 10  # a flat 0 sparkline, not "none"
+  points = (await history(s, 's.c', {'task': 'p/a'}, now - 900, now, now))['series'][0]['points']
+  assert len(points) >= 14 and all(p[3] == 0 for p in points)
+
+
+@pytest.mark.asyncio
 async def test_series_metadata_bands_staleness_and_cap(sink):
   """Per-series bands and every from the row, stale after 3 x every since set_at, capped per window."""
   from tribulnation.engine.manager.metrics_view import summary

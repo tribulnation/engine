@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 
 RESTART_GAP = 5.0
 """Seconds between a stop and the next start that count as one restart."""
+ZERO_EVERY = 60.0
+"""Seconds between repeats of a running task's lifecycle zeros: often enough for a flat 0 history."""
 KNOWN = {m.name: m for m in (*BUILTINS, *STD)}
 """Built-in and std metrics by id."""
 
@@ -47,11 +49,14 @@ class TaskMetrics:
   """(start, attempt) last counted in `task.errors`, per task."""
   ended: dict[str, float] = field(default_factory=dict)
   """Monotonic time each task last reached a final status."""
+  zeroed: dict[str, float] = field(default_factory=dict)
+  """Monotonic time of each active task's last lifecycle zeros."""
 
   def changed(self, info: TaskInfo, start: int):
     key = f'{info.process}/{info.id}'
     if info.status in FINAL:
       self.up.pop(key, None)
+      self.zeroed.pop(key, None)
       self.ended[key] = time.monotonic()
       TASK_UP.of(key).set(0)
       registry.end(key)  # emitted once more, then no longer repeated
@@ -84,6 +89,7 @@ class TaskMetrics:
 
   def zero(self, key: str):
     """A real 0 for the task's lifecycle counters: "none" is known, not missing."""
+    self.zeroed[key] = time.monotonic()
     for metric in (TASK_RESTARTS, TASK_ERRORS, TASK_LOG_WARNINGS, TASK_LOG_ERRORS):
       metric.of(key).inc(0)
 
@@ -95,10 +101,11 @@ class TaskMetrics:
       TASK_LOG_ERRORS.of(f'{entry.process}/{entry.id}').inc()
 
   def collect(self):
+    now = time.monotonic()
     for key, up in self.up.items():
       TASK_UP.of(key).set(up)
-      self.zero(key)
-    now = time.monotonic()
+      if now - self.zeroed[key] > ZERO_EVERY:
+        self.zero(key)
     for key in [k for k, t in self.ended.items() if now - t > RESTART_GAP]:
       if key not in self.up:
         self.ended.pop(key)
