@@ -60,9 +60,22 @@ def gateway(
     typer.echo(f'Error: {exc}', err=True)
     raise typer.Exit(1) from exc
   sdk = MarketSDK(accounts=cfg.accounts)
-  run_configured(
-    lambda: serve_instrumented(run_gateway(path, sdk), daemon=cfg.daemon), cfg
-  )
+  if any(
+    getattr(account, 'login', None) == 'browser' for account in cfg.accounts.values()
+  ):
+    from tribulnation.sdk.gateway.config import browser_config
+
+    auth = browser_config(config)
+    run_configured(
+      lambda: serve_instrumented(
+        run_gateway(path, sdk, browser=auth), daemon=cfg.daemon
+      ),
+      cfg,
+    )
+  else:
+    run_configured(
+      lambda: serve_instrumented(run_gateway(path, sdk), daemon=cfg.daemon), cfg
+    )
 
 
 async def serve_instrumented(

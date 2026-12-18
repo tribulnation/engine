@@ -230,6 +230,24 @@ def workers_socket(gateway: str, /) -> str:
   return str(path.with_name(f'{path.stem}-workers{path.suffix}'))
 
 
+class BrowserAuthConfig(ConfigModel):
+  """The SDK gateway's optional wallet-login listener, independent of the dashboard."""
+
+  host: str = '127.0.0.1'
+  """Listener bind host; non-loopback binds require an HTTPS public_url."""
+  port: int = pydantic.Field(default=3122, ge=1, le=65535)
+  """Browser login port, forwarded over SSH for a VM."""
+  public_url: str | None = None
+  """Explicit HTTPS browser origin when a reverse proxy fronts the listener."""
+
+
+class AuthConfig(ConfigModel):
+  """Gateway authentication configuration; listeners start only for opted-in accounts."""
+
+  browser: BrowserAuthConfig = BrowserAuthConfig()
+  """Shared [auth.browser] settings passed to the SDK gateway."""
+
+
 class EngineConfig(ConfigModel):
   """Full engine configuration.
 
@@ -265,6 +283,8 @@ class EngineConfig(ConfigModel):
   """Top-level engine process-loading configuration."""
   daemon: DaemonConfig = DaemonConfig()
   """Manager, gateway, database, and log configuration."""
+  auth: AuthConfig = AuthConfig()
+  """Gateway wallet-login listener configuration."""
   accounts: dict[str, 'Account'] = {}
   """Named accounts keyed by ID (e.g. ``'dydx-main'``), parsed from ``[accounts.*]``."""
   tasks: list[TaskConfig] = []
@@ -285,7 +305,20 @@ class EngineConfig(ConfigModel):
     with open(p, 'rb') as f:
       data = tomllib.load(f)
 
-    cfg = cls.model_validate(data)
-    for acc in cfg.accounts.values():
-      acc.verify_env_vars()
+    browser_requested = any(
+      acc.get('login') == 'browser' for acc in data.get('accounts', {}).values()
+    )
+    if browser_requested:
+      try:
+        from tribulnation.sdk.impl.accounts import configured_accounts
+      except ImportError:
+        raise ValueError(
+          'Browser login requires an SDK build with EVEDEX browser-session support'
+        ) from None
+      cfg = cls.model_validate(data)
+      cfg.accounts = configured_accounts(cfg.accounts, p.parent)
+    else:
+      cfg = cls.model_validate(data)
+      for acc in cfg.accounts.values():
+        acc.verify_env_vars()
     return cfg

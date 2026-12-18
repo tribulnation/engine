@@ -77,6 +77,42 @@ A few rules apply across sections:
 - **Task arguments**: `args` in `[[tasks]]` holds the task's params, validated like params from any other start. They are not arguments to `run()`.
 - **Missing file**: loading a path that does not exist raises an error; the engine does not fall back to defaults.
 
+## EVEDEX wallet login
+
+The gateway accepts the SDK's opt-in browser login in `engine.toml`:
+
+```toml
+[accounts.evedex]
+venue = "evedex"
+delegate_private_key = "$EVEDEX_DELEGATE_PRIVATE_KEY"
+owner_address = "$EVEDEX_OWNER_ADDRESS"
+api_key = "$EVEDEX_API_KEY"
+login = "browser"
+session_file = ".state/evedex-session.json"
+
+[auth.browser]
+host = "127.0.0.1"
+port = 3122
+```
+
+Run `tn engine start` normally. Its gateway prints the wallet-login URL; forward
+port 3122 over SSH from your laptop and open it in a browser with your owner wallet.
+Authorize the One-Click key and create the API key in EVEDEX before setup. Existing
+`private_key` accounts keep their existing behavior. Browser mode requires compatible
+SDK and typed-evedex builds, and never falls back to the owner key.
+
+The session path is relative to `engine.toml`. Keep it private, outside Git, and on
+persistent storage. Gateway refresh is automatic after the account is acquired;
+restarts reuse the saved refresh token. Expiry/revocation requiring a new signature
+prints another login link. Refresh retains the broad permissions of an owner session.
+
+This listener belongs to the gateway and is separate from the manager/dashboard
+port. Full setup, HTTPS proxy configuration, supported wallets and stream-recovery
+limits are in the [SDK gateway guide](https://github.com/tribulnation/sdk/blob/main/docs/gateway.md#evedex-browser-login).
+The consumer still owns fill-history reconciliation after a broken stream; authentication
+alone is not evidence that a strategy may resume safely.
+
+
 ## Logging
 
 `[logging] levels` sets the levels of other loggers in every engine process. The SDK's venues run in the gateway, so this is how their INFO records reach the engine's log. `ENGINE_LOG_LEVELS` (`"name=LEVEL,name=LEVEL"`, also read from `.env`) overrides it per logger; a malformed value stops the engine at startup.
