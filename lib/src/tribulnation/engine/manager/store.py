@@ -222,13 +222,17 @@ class Store:
 
   async def get_attempts(self, process: str, id: str) -> list[AttemptData]:
     """Every attempt of every start of a task, newest first, with its log count."""
+    # One walk of the task's logs: there is no index to count them per attempt.
     async with self.conn.execute(
-      """SELECT a.start, a.attempt, a.started_at, a.ended_at, a.error, a.traceback,
-           (SELECT COUNT(*) FROM task_logs l
-            WHERE l.process = a.process AND l.task_id = a.task_id
-              AND l.start = a.start AND l.attempt = a.attempt) AS log_count
-         FROM task_attempts a WHERE a.process=? AND a.task_id=?
-         ORDER BY a.start DESC, a.attempt DESC""",
+      """SELECT start, attempt, COUNT(*) FROM task_logs
+         WHERE process=? AND task_id=? GROUP BY start, attempt""",
+      (process, id),
+    ) as cur:
+      counts = {(row[0], row[1]): row[2] for row in await cur.fetchall()}
+    async with self.conn.execute(
+      """SELECT start, attempt, started_at, ended_at, error, traceback
+         FROM task_attempts WHERE process=? AND task_id=?
+         ORDER BY start DESC, attempt DESC""",
       (process, id),
     ) as cur:
       rows = await cur.fetchall()
@@ -240,7 +244,7 @@ class Store:
         ended_at=from_text(row['ended_at']),
         error=row['error'],
         traceback=row['traceback'],
-        log_count=row['log_count'],
+        log_count=counts.get((row['start'], row['attempt']), 0),
       )
       for row in rows
     ]

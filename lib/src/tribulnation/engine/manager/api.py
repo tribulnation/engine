@@ -115,6 +115,7 @@ def manager_api(
     return data
 
   async def snapshot() -> SnapshotEvent:
+    await manager.recorder.flush_logs()
     history = await manager.store.list_tasks()
     return SnapshotEvent(
       t='snapshot',
@@ -261,6 +262,7 @@ def manager_api(
 
   @router.get('/tasks/history', response_model=list[TaskHistory])
   async def list_task_history(status: str | None = None) -> list[TaskHistory]:
+    await manager.recorder.flush_logs()
     return await manager.store.list_tasks(status=status)
 
   @router.get('/task/{process}/{id}', response_model=TaskData)
@@ -269,6 +271,7 @@ def manager_api(
     info = None if cls is None else manager.runtime.get(cls, id)
     if info is not None:
       return live(info)
+    await manager.recorder.flush_logs()
     row = await manager.store.get_task(process, id)
     if row is None:
       raise HTTPException(status_code=404, detail=f'Task {process}/{id} not found.')
@@ -289,6 +292,7 @@ def manager_api(
     n = logs.default_limit if limit is None else min(limit, logs.max_limit)
     if n < 1:
       raise HTTPException(status_code=400, detail='limit must be greater than zero.')
+    await manager.recorder.flush_logs()
     return await manager.store.get_logs(
       process,
       id,
@@ -302,6 +306,7 @@ def manager_api(
 
   @router.get('/task/{process}/{id}/attempts', response_model=list[AttemptData])
   async def get_task_attempts(process: str, id: str) -> list[AttemptData]:
+    await manager.recorder.flush_logs()
     return await manager.store.get_attempts(process, id)
 
   @router.get('/task/{process}/{id}/audit', response_model=list[TaskAuditEntry])

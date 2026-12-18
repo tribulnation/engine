@@ -71,8 +71,9 @@ class DaemonConfig(ConfigModel):
     """Maximum queued log records waiting to be written to SQLite."""
     batch_size: int = 1_000
     """Maximum log records written to SQLite in one batch."""
-    batch_interval: float = 0.5
-    """Maximum seconds the log writer waits before flushing a partial batch."""
+    batch_interval: float = 5.0
+    """Seconds a log record waits to be stored, with those queued since, in one commit.
+    The live feed is not delayed; a crash loses up to this much of the stored logs."""
     retention_interval: float = 60.0
     """Seconds between background log retention pruning passes."""
     retention: RetentionConfig = RetentionConfig()
