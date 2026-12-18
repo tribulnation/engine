@@ -26,6 +26,8 @@
 - strategies:
     - spread_watch.md
     - dca.md
+    - hedged_taker.md
+    - hedged_maker.md
 - reference:
     - cli.md
     - configuration.md

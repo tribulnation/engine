@@ -29,6 +29,8 @@ processes = [
   # Built-in strategies (tribulnation-strategies); delete a line to drop one.
   "tribulnation.strategies.spread_watch:SpreadWatch",
   "tribulnation.strategies.dca:Dca",
+  "tribulnation.strategies.hedged_taker:HedgedTaker",
+  "tribulnation.strategies.hedged_maker:HedgedMaker",
 ]
 ```
 
@@ -40,6 +42,8 @@ Each strategy is one module, written with the engine's and the SDK's public API 
 | --- | --- | --- |
 | `spread-watch` | `tribulnation.strategies.spread_watch:SpreadWatch` | [Spread watch](spread_watch.md): keeps a market's bid-ask spread in States and logs it; places no orders |
 | `dca` | `tribulnation.strategies.dca:Dca` | [DCA](dca.md): buys a fixed amount at market on a fixed interval, optionally under a price cap |
+| `hedged-taker` | `tribulnation.strategies.hedged_taker:HedgedTaker` | [Hedged taker](hedged_taker.md): takes one perp market while it beats another by an edge, hedging each fill on the other at once |
+| `hedged-maker` | `tribulnation.strategies.hedged_maker:HedgedMaker` | [Hedged maker](hedged_maker.md): quotes one perp market at a fixed edge against another, hedging each fill on the other at once |
 
 <!-- next -->
 

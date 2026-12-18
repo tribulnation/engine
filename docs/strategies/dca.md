@@ -140,6 +140,6 @@ def now() -> datetime:
 
 ---
 
-← [Spread Watch](spread_watch.md) · **Next:** [Reference](../reference/index.md) →
+← [Spread Watch](spread_watch.md) · **Next:** [Hedged Taker](hedged_taker.md) →
 
 <!-- /next -->
