@@ -88,7 +88,6 @@ delegate_private_key = "$EVEDEX_DELEGATE_PRIVATE_KEY"
 owner_address = "$EVEDEX_OWNER_ADDRESS"
 api_key = "$EVEDEX_API_KEY"
 login = "browser"
-session_file = ".state/evedex-session.json"
 
 [auth.browser]
 host = "127.0.0.1"
@@ -101,17 +100,32 @@ Authorize the One-Click key and create the API key in EVEDEX before setup. Exist
 `private_key` accounts keep their existing behavior. Browser mode requires compatible
 SDK and typed-evedex builds, and never falls back to the owner key.
 
-The session path is relative to `engine.toml`. Keep it private, outside Git, and on
-persistent storage. Gateway refresh is automatic after the account is acquired;
-restarts reuse the saved refresh token. Expiry/revocation requiring a new signature
-prints another login link. Refresh retains the broad permissions of an owner session.
+The listener only answers requests for its own origin, `http://127.0.0.1:3122` by
+default. Forward the same local port (`ssh -N -L 3122:127.0.0.1:3122 user@your-vm`)
+and open the printed URL as is: another local port, or `localhost` in place of
+`127.0.0.1`, gets `403 Unexpected login origin`.
 
+The session is saved in the user's state directory, by default
+`$XDG_STATE_HOME/tribulnation/engine/<account>-session.json` (or
+`~/.local/state/...` when `XDG_STATE_HOME` is not set), outside any repository that
+holds `engine.toml`. Set `session_file` to choose another path; a relative one is
+relative to `engine.toml`, so keep it out of Git. Either way it must be private and on
+persistent storage. Two engines on one host whose accounts share an id need their own
+`session_file`.
+
+Gateway refresh is automatic after the account is acquired, and restarts reuse the
+saved refresh token. When EVEDEX rejects the session (it expired or was revoked), the
+gateway removes the file and prints a new login link in its log, also when it started
+from a saved session. Network errors and outages are retried and keep the file.
+Refresh retains the broad permissions of an owner session.
+
+`[auth.browser]` is checked by the SDK's rules when the config loads, so `tn engine
+start` stops on a bad port or on a non-loopback `host` without an HTTPS `public_url`.
 This listener belongs to the gateway and is separate from the manager/dashboard
 port. Full setup, HTTPS proxy configuration, supported wallets and stream-recovery
 limits are in the [SDK gateway guide](https://github.com/tribulnation/sdk/blob/main/docs/gateway.md#evedex-browser-login).
 The consumer still owns fill-history reconciliation after a broken stream; authentication
 alone is not evidence that a strategy may resume safely.
-
 
 ## Logging
 
