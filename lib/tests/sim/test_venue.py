@@ -9,7 +9,7 @@ import pytest
 from tribulnation.sdk import OrderNotFound, OrderRejected
 from tribulnation.sdk.market import Order, OrderResponse, PerpMarket
 
-from tribulnation.engine.sim import SimMarkets
+from tribulnation.engine.sim import Fault, SimMarkets
 
 from sim_helpers import config
 
@@ -203,3 +203,65 @@ async def test_an_account_may_answer_without_fills_and_stream_fewer_ids():
     state = await market.query_order(response.id)
     assert state is not None and state.filled_qty == Decimal('0.1')
     assert (trade.order_id, trade.client_order_id) == (response.id, None)
+
+
+async def test_confirm_answers_an_immediate_order_from_its_placement():
+  """Sim markets confirm; with `reports_fill` an immediate order's fill is final at once: no read back, which fails here."""
+  async with SimMarkets(config(accounts={'a': {}})) as sim:
+    market = await sim.market('a:perp:BTC')
+    assert market.confirms_orders()
+    sim.faults.add(Fault(kind='outage', method='query_order'))
+    response = await sim.place_order(
+      'a:perp:BTC',
+      {'type': 'MARKET', 'qty': Decimal('-0.1'), 'price': Decimal('59000')},
+      confirm=timedelta(seconds=1),
+    )
+    assert response.filled_qty == Decimal('0.1')
+
+
+async def test_confirm_reads_back_the_fill_without_reports_fill():
+  """Without `reports_fill`, `confirm` reads the immediate order back and returns its definitive fill."""
+  async with SimMarkets(config(accounts={'a': {'reports_fill': False}})) as sim:
+    market = await sim.market('a:perp:BTC')
+    response = await market.place_order(
+      {'type': 'MARKET', 'qty': Decimal('0.1'), 'price': Decimal('61000')},
+      confirm=timedelta(seconds=1),
+    )
+    assert response.filled_qty == Decimal('0.1')
+    unconfirmed = await market.place_order({
+      'type': 'MARKET',
+      'qty': Decimal('0.1'),
+      'price': Decimal('61000'),
+    })
+    assert unconfirmed.filled_qty is None
+
+
+async def test_confirm_never_fills_a_market_order_beyond_its_price():
+  """A `MARKET` whose price doesn't reach the book is confirmed done with nothing filled."""
+  async with SimMarkets(config(accounts={'a': {'reports_fill': False}})) as sim:
+    market = await sim.market('a:perp:BTC')
+    response = await market.place_order(
+      {'type': 'MARKET', 'qty': Decimal('0.1'), 'price': Decimal('59000')},
+      confirm=timedelta(seconds=1),
+    )
+    assert response.filled_qty == Decimal('0')
+    assert await market.open_orders() == []
+    assert sim.exposure('a:perp:BTC') == Decimal('0')
+
+
+async def test_confirm_batches_and_leaves_a_resting_order_unknown():
+  """`place_orders(confirm=)` confirms each order; one still resting at the deadline answers `None`."""
+  async with SimMarkets(config(accounts={'a': {}})) as sim:
+    market = await sim.market('a:perp:BTC')
+    results = await sim.place_orders(
+      'a:perp:BTC',
+      [
+        {'type': 'MARKET', 'qty': Decimal('0.1'), 'price': Decimal('61000')},
+        {'type': 'POST_ONLY', 'qty': Decimal('0.1'), 'price': Decimal('59000')},
+      ],
+      confirm=timedelta(milliseconds=100),
+    )
+    filled, resting = results
+    assert isinstance(filled, OrderResponse) and filled.filled_qty == Decimal('0.1')
+    assert isinstance(resting, OrderResponse) and resting.filled_qty is None
+    assert [o.id for o in await market.open_orders()] == [resting.id]

@@ -11,7 +11,7 @@ authors = [
 description = "Trading engine — task manager, process runtime, and SDK gateway integration"
 dependencies = [
   "lazy-loader",
-  "tribulnation-sdk[dydx,gateway,hyperliquid]>=4.3.0,<5",
+  "tribulnation-sdk[dydx,gateway,hyperliquid]>=4.6.0,<5",
   "tribulnation-catalogue>=0.5.0,<1",
   "tribulnation-cli>=0.1.0,<1",
   "tribulnation-dydx>=0.21.0",
