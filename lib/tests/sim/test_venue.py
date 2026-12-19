@@ -206,10 +206,8 @@ async def test_an_account_may_answer_without_fills_and_stream_fewer_ids():
 
 
 async def test_confirm_answers_an_immediate_order_from_its_placement():
-  """Sim markets confirm; with `reports_fill` an immediate order's fill is final at once: no read back, which fails here."""
+  """With `reports_fill` an immediate order's fill is final at once: no read back, which fails here."""
   async with SimMarkets(config(accounts={'a': {}})) as sim:
-    market = await sim.market('a:perp:BTC')
-    assert market.confirms_orders()
     sim.faults.add(Fault(kind='outage', method='query_order'))
     response = await sim.place_order(
       'a:perp:BTC',

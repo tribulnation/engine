@@ -10,9 +10,10 @@ from typing_extensions import (
   TypeVar,
   cast,
 )
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+import asyncio
 import uuid
 
 from tribulnation.sdk import OrderNotFound, OrderRejected
@@ -37,6 +38,7 @@ from tribulnation.sdk.market import (
   Settings,
   Trade,
 )
+from tribulnation.sdk.util import confirm_each, inactive_fill, wait_final
 
 from .faults import CallKind, Effects
 from .funding import Funding, between
@@ -281,7 +283,7 @@ class SimMarket(PerpMarket):
     response = await self.call(
       'place_order', lambda e: self.place(order, settings, e), 'order'
     )
-    return await self.confirm_order(order, response, settings=settings, timeout=confirm)
+    return await self.confirmed(order, response, settings, confirm)
 
   async def place_orders(
     self,
@@ -294,17 +296,23 @@ class SimMarket(PerpMarket):
       return [attempt(lambda: self.place(order, settings, effects)) for order in orders]
 
     results = await self.call('place_orders', apply, 'order')
-    return await self.confirm_orders(
-      orders, results, settings=settings, timeout=confirm
+    return await confirm_each(
+      orders, results, lambda o, r: self.confirmed(o, r, settings, confirm)
     )
 
-  def placement_final(
-    self, order: Order, response: OrderResponse, *, settings: Settings
-  ) -> bool:
-    """An immediate order is done once placed, so a reported fill is final; without
-    `reports_fill`, confirming reads it back with `query_order`, as on a venue that
-    answers before matching."""
-    return immediate(order, settings)
+  async def confirmed(
+    self,
+    order: Order,
+    response: OrderResponse,
+    settings: Settings,
+    confirm: timedelta | None,
+    /,
+  ) -> OrderResponse:
+    """`response` once `order` is final, within `confirm`: an immediate order's reported
+    fill is final, else the fill is read back with `query_order`."""
+    if response.filled_qty is not None and immediate(order, settings):
+      return response
+    return await wait_final(response, lambda: inactive_fill(self, response.id), confirm)
 
   async def cancel_order(self, id: str, *, settings: Settings = {}) -> Any:
     return await self.call(

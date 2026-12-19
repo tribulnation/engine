@@ -28,7 +28,7 @@ tn engine manager --config engine.toml --socket /tmp/engine-gateway.sock
 
 `tn engine gateway` runs the same gateway, configured from `engine.toml`. A manager never stops a gateway it didn't start; at startup it retries the connection for about 15 seconds, then exits with `GatewayUnavailable`.
 
-The engine requires SDK `>=4.6.0,<5`, which speaks [gateway protocol](https://github.com/tribulnation/sdk/blob/main/docs/gateway-protocol.md) `tribulnation-gateway.v2`. A peer on another version is refused with `GatewayError`, so upgrade the gateway and the engine together.
+The engine requires SDK `>=5.0.0,<6`, which speaks [gateway protocol](https://github.com/tribulnation/sdk/blob/main/docs/gateway-protocol.md) `tribulnation-gateway.v2`. A peer on another version is refused with `GatewayError`, so upgrade the gateway and the engine together.
 
 ## Venue calls
 
