@@ -13,6 +13,18 @@
 
 What changes when you move an engine project or database from an older release.
 
+## From 0.14.2
+
+Upgrading to 0.14.3 needs nothing from you beyond an SDK at 4.6.0 or newer, which pip or uv pulls in with the engine.
+
+New:
+
+1. **Sim markets confirm orders:** `SimMarket.place_order` and `place_orders` take `confirm=` like a venue market, so `confirms_orders()` is true in the simulator and a strategy that confirms its orders runs the same code in `simulate()` and live. An immediate order's fill is final at placement when the account `reports_fill`; with `reports_fill = false` the confirm reads it back with `query_order`, so `query_order` faults can leave the fill unknown at the deadline, as on a venue that answers before matching. Placement faults (ambiguous, reject, outage) still raise, and a partial fill confirms its fraction ([Python API](python.md#the-simulator-in-tests)).
+
+Changed:
+
+1. **SDK floor 4.6.0:** the engine requires `tribulnation-sdk>=4.6.0,<5` (was `>=4.3.0`), the first SDK with `confirm_order`. A gateway in its own environment needs SDK 4.6.0 or later only if a strategy passes `confirm=` through it ([Workers](../concepts/workers.md)).
+
 ## From 0.14.1
 
 Upgrading to 0.14.2 needs nothing from you. On its first start the engine empties `<db stem>.metrics.db` once (metrics history starts again, with a warning in the log) adds a `task_audit` table to `engine.db` and drops its `task_logs` attempt index; task records and logs are kept.
