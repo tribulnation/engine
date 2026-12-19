@@ -88,6 +88,7 @@ delegate_private_key = "$EVEDEX_DELEGATE_PRIVATE_KEY"
 owner_address = "$EVEDEX_OWNER_ADDRESS"
 api_key = "$EVEDEX_API_KEY"
 login = "browser"
+session_file = "~/.local/state/tribulnation/engine/evedex-session.json"
 
 [auth.browser]
 host = "127.0.0.1"
@@ -105,13 +106,16 @@ default. Forward the same local port (`ssh -N -L 3122:127.0.0.1:3122 user@your-v
 and open the printed URL as is: another local port, or `localhost` in place of
 `127.0.0.1`, gets `403 Unexpected login origin`.
 
-The session is saved in the user's state directory, by default
-`$XDG_STATE_HOME/tribulnation/engine/<account>-session.json` (or
-`~/.local/state/...` when `XDG_STATE_HOME` is not set), outside any repository that
-holds `engine.toml`. Set `session_file` to choose another path; a relative one is
-relative to `engine.toml`, so keep it out of Git. Either way it must be private and on
-persistent storage. Two engines on one host whose accounts share an id need their own
-`session_file`.
+`session_file` is where the gateway keeps the session. Put it outside any repository
+that holds `engine.toml`, as in the example; a relative path is relative to
+`engine.toml`, and `~` is expanded. It must be private and on persistent storage. Two
+engines on one host whose accounts share an id need their own `session_file`.
+
+If `session_file` is left out, `tn engine start` uses
+`$XDG_STATE_HOME/tribulnation/engine/<account>-session.json` (or `~/.local/state/...`
+when `XDG_STATE_HOME` is not set). Only the engine applies that default: other tools
+that read the same `engine.toml`, such as `tn strats report`, need `session_file` set
+explicitly, so keep it in the file.
 
 Gateway refresh is automatic after the account is acquired, and restarts reuse the
 saved refresh token. When EVEDEX rejects the session (it expired or was revoked), the
