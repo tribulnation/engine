@@ -21,6 +21,9 @@ from .wake import Watch, idle
 if TYPE_CHECKING:
   from .process import Process
 
+SET_UP = '_set_up'
+"""Instance attribute set once `setup()` returned."""
+
 RESUBSCRIBE_DELAY = 0.5
 """Seconds before a Stream handler subscribes again after its stream ended or its optional target left."""
 
@@ -275,8 +278,9 @@ async def watch_violations(record: Violations, /):
 async def run_declared(process: 'Process[Any]', /):
   """The default `run()` of a process that declares loops or handlers.
 
-  Awaits `setup()` (ending the attempt at once if it used anything
-  undeclared, even when it caught the error), evaluates every loop's timer,
+  Awaits `setup()` and marks the instance set up (`may_shut_down`), ending the
+  attempt at once if `setup()` used anything undeclared, even when it caught
+  the error. Then it evaluates every loop's timer,
   opens every handler's subscription or watch, then runs every loop, every
   handler entry and the violation watcher in one TaskGroup until one fails or
   the attempt is cancelled.
@@ -290,6 +294,7 @@ async def run_declared(process: 'Process[Any]', /):
   members = type(process).members
   record = violations(process)
   await process.setup()
+  vars(process)[SET_UP] = True
   if record.first is not None:
     raise record.first
   timers = {name: loop_every(process, loop) for name, loop in members.loops.items()}
@@ -311,6 +316,12 @@ async def run_declared(process: 'Process[Any]', /):
         tasks.create_task(watch_violations(record), name='undeclared uses')
     except BaseExceptionGroup as group:
       raise unwrapped(group, record) from None
+
+
+def may_shut_down(process: 'Process[Any]', /) -> bool:
+  """Whether the attempt may run `shutdown()`: `setup()` returned, or the process has its own `run()`, which gets no `setup()` call."""
+  members = type(process).members
+  return not (members.loops or members.handlers) or vars(process).get(SET_UP, False)
 
 
 def unwrapped(

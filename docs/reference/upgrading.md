@@ -13,6 +13,12 @@
 
 What changes when you move an engine project or database from an older release.
 
+## From 0.14.3
+
+Changed:
+
+1. **No `shutdown()` after a failed `setup()`:** for a process with loops or handlers, an attempt whose `setup()` raises or is cancelled now ends without `shutdown()` (it used to run with whatever `setup()` had set). `setup()` must not place orders or create anything that needs undoing; cleanup belongs in `shutdown()`, which may assume everything `setup()` set exists. A process with its own `run()` is unchanged ([Processes](../concepts/processes.md#loops-and-handlers)).
+
 ## From 0.14.2
 
 Upgrading to 0.14.3 needs nothing from you beyond an SDK at 4.6.0 or newer, which pip or uv pulls in with the engine.

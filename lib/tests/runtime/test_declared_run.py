@@ -351,9 +351,12 @@ class Failing(Process[BaseParams], name='decl-failing'):
   """A setup or a loop that fails, on demand; its shutdown is recorded."""
 
   async def setup(self):
-    """Fail if asked."""
+    """Fail or hang if asked."""
     if seen.get('fail') == ['setup']:
       raise ValueError('setup failed')
+    if seen.get('fail') == ['hang']:
+      record('setup', 'hanging')
+      await asyncio.Event().wait()
 
   @Process.loop()
   async def body(self):
@@ -368,17 +371,33 @@ class Failing(Process[BaseParams], name='decl-failing'):
     record('shutdown', reason)
 
 
-async def test_a_setup_failure_ends_the_attempt_and_shutdown_runs(
+async def test_a_setup_failure_ends_the_attempt_without_shutdown(
   runtime: Runtime, until: Until
 ):
   record('fail', 'setup')
   await runtime.start(Failing, 'f')
-  await until(lambda: 'shutdown' in seen)
-  # The attempt's error is recorded once its cleanup has finished, after `shutdown`.
   await until(lambda: (info := runtime.get(Failing, 'f')) is not None and info.error is not None)
   info = runtime.get(Failing, 'f')
   assert info is not None and info.error == 'ValueError: setup failed'
-  assert seen['shutdown'] == ['error'] and 'body' not in seen
+  await until(lambda: (i := runtime.get(Failing, 'f')) is not None and i.status == 'error')
+  assert 'shutdown' not in seen and 'body' not in seen
+
+
+async def test_a_stop_during_setup_ends_the_attempt_without_shutdown(
+  runtime: Runtime, until: Until
+):
+  record('fail', 'hang')
+  await runtime.start(Failing, 'f')
+  await until(lambda: 'setup' in seen)
+  await runtime.stop(Failing, 'f')
+  assert 'shutdown' not in seen and 'body' not in seen
+
+
+async def test_a_stop_after_setup_runs_shutdown(runtime: Runtime, until: Until):
+  await runtime.start(Failing, 'f')
+  await until(lambda: 'body' in seen)
+  await runtime.stop(Failing, 'f')
+  assert seen['shutdown'] == ['requested']
 
 
 async def test_a_body_error_ends_the_attempt_unwrapped(runtime: Runtime, until: Until):
@@ -389,6 +408,7 @@ async def test_a_body_error_ends_the_attempt_unwrapped(runtime: Runtime, until: 
   await until(lambda: (info := runtime.get(Failing, 'f')) is not None and info.error is not None)
   info = runtime.get(Failing, 'f')
   assert info is not None and info.error == 'ValueError: boom'
+  assert seen['shutdown'] == ['error']
 
 
 class Hider(Process[BaseParams], name='decl-hider'):
