@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing_extensions import Literal, get_args
+from typing_extensions import TYPE_CHECKING, Literal, get_args
 import os
 import tomllib
 import pydantic
@@ -10,6 +10,9 @@ import pydantic
 from tribulnation.sdk import Account
 
 from tribulnation.engine.event_loop import EventLoop
+
+if TYPE_CHECKING:
+  from tribulnation.sdk.gateway.config import BrowserConfig
 
 
 class ConfigModel(pydantic.BaseModel):
@@ -231,14 +234,27 @@ def workers_socket(gateway: str, /) -> str:
 
 
 class BrowserAuthConfig(ConfigModel):
-  """The SDK gateway's optional wallet-login listener, independent of the dashboard."""
+  """The SDK gateway's optional wallet-login listener, independent of the dashboard.
+
+  Only the field types are checked here; the SDK's `BrowserConfig` holds the rules
+  (port range, loopback or HTTPS `public_url`) and runs when the config loads."""
 
   host: str = '127.0.0.1'
   """Listener bind host; non-loopback binds require an HTTPS public_url."""
-  port: int = pydantic.Field(default=3122, ge=1, le=65535)
+  port: int = 3122
   """Browser login port, forwarded over SSH for a VM."""
   public_url: str | None = None
   """Explicit HTTPS browser origin when a reverse proxy fronts the listener."""
+
+  def resolved(self) -> 'BrowserConfig':
+    """The SDK's listener config, validated by the SDK's rules.
+
+    Raises:
+      ValueError: the SDK rejects the settings.
+    """
+    from tribulnation.sdk.gateway.config import BrowserConfig
+
+    return BrowserConfig(host=self.host, port=self.port, public_url=self.public_url)
 
 
 class AuthConfig(ConfigModel):
@@ -246,6 +262,27 @@ class AuthConfig(ConfigModel):
 
   browser: BrowserAuthConfig = BrowserAuthConfig()
   """Shared [auth.browser] settings passed to the SDK gateway."""
+
+
+def default_session_file(account_id: str, /) -> Path:
+  """Where a browser-login account keeps its session when `session_file` is not set:
+  the user's state directory (`$XDG_STATE_HOME`, else `~/.local/state`), outside any
+  repository that holds `engine.toml`.
+
+  Raises:
+    ValueError: the account id is not usable as a file name.
+  """
+  if (
+    not account_id
+    or account_id.startswith('.')
+    or not all(c.isascii() and (c.isalnum() or c in '-_.') for c in account_id)
+  ):
+    raise ValueError(
+      f'Account {account_id!r}: set session_file, the id is not a safe file name'
+    )
+  state = os.environ.get('XDG_STATE_HOME', '')
+  root = Path(state) if os.path.isabs(state) else Path.home() / '.local' / 'state'
+  return root / 'tribulnation' / 'engine' / f'{account_id}-session.json'
 
 
 class EngineConfig(ConfigModel):
@@ -296,6 +333,13 @@ class EngineConfig(ConfigModel):
   def processes(self) -> list[str]:
     return self.engine.processes
 
+  @property
+  def browser_login(self) -> bool:
+    """Whether an account signs in through the gateway's wallet-login listener."""
+    return any(
+      getattr(acc, 'login', None) == 'browser' for acc in self.accounts.values()
+    )
+
   @classmethod
   def load(cls, path: Path | str = 'engine.toml') -> 'EngineConfig':
     """Load from a TOML file. Returns defaults silently if the file is absent."""
@@ -305,9 +349,8 @@ class EngineConfig(ConfigModel):
     with open(p, 'rb') as f:
       data = tomllib.load(f)
 
-    browser_requested = any(
-      acc.get('login') == 'browser' for acc in data.get('accounts', {}).values()
-    )
+    accounts = data.get('accounts', {})
+    browser_requested = any(acc.get('login') == 'browser' for acc in accounts.values())
     if browser_requested:
       try:
         from tribulnation.sdk.impl.accounts import configured_accounts
@@ -315,8 +358,12 @@ class EngineConfig(ConfigModel):
         raise ValueError(
           'Browser login requires an SDK build with EVEDEX browser-session support'
         ) from None
+      for id, acc in accounts.items():
+        if acc.get('login') == 'browser' and 'session_file' not in acc:
+          acc['session_file'] = str(default_session_file(id))
       cfg = cls.model_validate(data)
       cfg.accounts = configured_accounts(cfg.accounts, p.parent)
+      cfg.auth.browser.resolved()
     else:
       cfg = cls.model_validate(data)
       for acc in cfg.accounts.values():
