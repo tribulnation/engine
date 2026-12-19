@@ -67,6 +67,23 @@ def test_default_session_file_is_in_the_user_state_dir(tmp_path: Path, monkeypat
   assert not path.is_relative_to(config.parent)
 
 
+def test_documented_session_file_expands_home(tmp_path: Path, monkeypatch):
+  """The docs example's `~/.local/state/...` session_file resolves under $HOME."""
+  monkeypatch.setenv('HOME', str(tmp_path))
+  config = tmp_path / 'repo' / 'engine.toml'
+  config.parent.mkdir()
+  config.write_text(
+    ACCOUNT.replace(
+      'login = "browser"\n',
+      'login = "browser"\n'
+      'session_file = "~/.local/state/tribulnation/engine/evedex-session.json"\n',
+    )
+  )
+  cfg = EngineConfig.load(config)
+  path = Path(cfg.accounts['example'].session_file)
+  assert path == tmp_path / '.local/state/tribulnation/engine/evedex-session.json'
+
+
 def test_default_session_file_without_xdg_state_home(tmp_path: Path, monkeypatch):
   """A missing or relative XDG_STATE_HOME falls back to ~/.local/state."""
   monkeypatch.setenv('XDG_STATE_HOME', 'relative')
