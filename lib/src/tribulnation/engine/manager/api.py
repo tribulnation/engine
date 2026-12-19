@@ -108,7 +108,10 @@ def manager_api(
 
   def health() -> HealthData:
     data = HealthData(
-      status='ok', processes=sorted(manager.processes), tasks=len(manager.active())
+      status='ok',
+      processes=sorted(manager.processes),
+      tasks=len(manager.active()),
+      reapply=manager.stacks.reapply_status,
     )
     if sim is not None:
       data['sim'] = True

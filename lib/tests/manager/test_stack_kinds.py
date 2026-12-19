@@ -26,6 +26,7 @@ from test_stacks import (
   apply,
   make_manager,
   plan,
+  reapplied,
   status,
   steps,
 )
@@ -121,11 +122,13 @@ async def test_reapply_on_start_re_expands_or_fails_params_that_no_longer_valida
 
   monkeypatch.setattr(Pair, 'scale', 2)
   async with kind_manager(path, reapply_on_start=True) as manager:
+    await reapplied(manager)
     assert manager.stacks.get('btc').status == 'applied'
     info = manager.runtime.get(Hedger, 'btc')
     assert info is not None and info.params == HedgerParams(market='btc', size=2)
 
   async with kind_manager(path, StrictPair, reapply_on_start=True) as manager:
+    await reapplied(manager)
     state = manager.stacks.get('btc')
     assert state.status == 'failed'
     assert state.reason == 'not re-applied on start: pair: invalid params: 1 error(s)'

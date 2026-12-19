@@ -59,7 +59,7 @@ def down_app() -> FastAPI:
   app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
   def health() -> HealthData:
-    return HealthData(status='ok', processes=[], tasks=0, sim=True)
+    return HealthData(status='ok', processes=[], tasks=0, reapply='off', sim=True)
 
   @app.get('/api/health')
   def get_health() -> HealthData:

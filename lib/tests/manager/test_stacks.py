@@ -1,6 +1,7 @@
 """Stacks: planning order, tokens, errors and warnings, apply, reconcile, adoption and persistence."""
 
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing_extensions import Any, cast
 import asyncio
@@ -20,6 +21,7 @@ from tribulnation.engine.process import (
   State,
 )
 from tribulnation.engine.runtime import ControlAction, Runtime
+from tribulnation.engine.stacks.model import StackSpec
 
 
 class FeedParams(BaseParams):
@@ -83,6 +85,30 @@ class Stuck(Process[FeedParams], name='st-stuck'):
 
   @Handle.require(Feed, when=Feed.halted)
   def feed(self) -> str:
+    return 'btc'
+
+  async def run(self):
+    await asyncio.Event().wait()
+
+
+class Gate(Process[FeedParams], name='st-gate'):
+  """Ready once `opened` is set: holds a re-apply in its next layer."""
+
+  opened: asyncio.Event | None = None
+  ready = State[bool](False)
+
+  async def run(self):
+    assert Gate.opened is not None
+    await Gate.opened.wait()
+    self.ready.set(True)
+    await asyncio.Event().wait()
+
+
+class Gated(Process[FeedParams], name='st-gated'):
+  """Requires the gate, ready."""
+
+  @Handle.require(Gate, when=Gate.ready)
+  def gate(self) -> str:
     return 'btc'
 
   async def run(self):
@@ -651,6 +677,7 @@ async def test_reapply_on_start_restores_applied_stacks_but_not_paused(tmp_path)
   actions: list[ControlAction] = []
   manager.runtime.events.control_handlers.append(actions.append)
   async with manager:
+    await reapplied(manager)
     assert status(manager, Maker, 'btc') == 'running'
     assert status(manager, Feed, 'eth') is None
     assert {a.actor for a in actions} == {'stack:btc by engine'}
@@ -675,6 +702,7 @@ async def test_reapply_on_start_fails_a_stack_whose_plan_has_errors(tmp_path):
   config = EngineConfig(daemon=DaemonConfig(stacks=stacks))
   manager = Manager(runtime, Store(path), config).register(Feed, Hedger)  # no maker
   async with manager:
+    await reapplied(manager)
     state = manager.stacks.get('btc')
     assert state.status == 'failed'
     assert state.reason == (
@@ -690,6 +718,248 @@ async def test_reapply_on_start_fails_a_stack_whose_plan_has_errors(tmp_path):
     assert entry.plan is not None and entry.plan.blocked
     assert [e.id for e in entry.plan.errors] == ['engine.unknown-process']
     assert entry.result is None
+
+
+async def reapplied(manager: Manager):
+  """Wait for the background re-apply on start to end."""
+  assert manager.stacks.reapplying is not None
+  await asyncio.wait({manager.stacks.reapplying})
+
+
+GATED = {
+  'tasks': [
+    {'process': 'st-gated', 'id': 'btc'},
+    {'process': 'st-gate', 'id': 'btc'},
+  ]
+}
+
+
+async def held_reapply(path: Path) -> Manager:
+  """A manager re-applying stack `a` (held at its gate) before `b` (`st-feed/eth`)."""
+  Gate.opened = asyncio.Event()
+  Gate.opened.set()
+  async with make_manager(path).register(Gate, Gated) as manager:
+    transport = ASGITransport(app=manager_api(manager))
+    async with AsyncClient(transport=transport, base_url='http://test') as client:
+      await apply(client, 'a', GATED)
+      await apply(client, 'b', {'tasks': [{'process': 'st-feed', 'id': 'eth'}]})
+  Gate.opened = asyncio.Event()
+  manager = make_manager(path, reapply_on_start=True, ready_timeout=30)
+  return manager.register(Gate, Gated)
+
+
+@pytest.mark.asyncio
+async def test_api_serves_while_reapply_runs(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    transport = ASGITransport(app=manager_api(manager))
+    async with AsyncClient(transport=transport, base_url='http://test') as client:
+      await until(lambda: status(manager, Gated, 'btc') == 'waiting')
+      assert (await client.get('/api/health')).json()['reapply'] == 'running'
+      assert Gate.opened is not None
+      Gate.opened.set()
+      await reapplied(manager)
+      assert (await client.get('/api/health')).json()['reapply'] == 'done'
+      assert status(manager, Feed, 'eth') == 'running'
+
+
+@asynccontextmanager
+async def served(manager: Manager) -> AsyncIterator[AsyncClient]:
+  """A client of `manager`, once its re-apply is held at stack `a`'s gate."""
+  transport = ASGITransport(app=manager_api(manager))
+  async with AsyncClient(transport=transport, base_url='http://test') as client:
+    await until(lambda: status(manager, Gated, 'btc') == 'waiting')
+    yield client
+
+
+def open_gate():
+  assert Gate.opened is not None
+  Gate.opened.set()
+
+
+@pytest.mark.asyncio
+async def test_a_task_stop_during_reapply_leaves_its_stack_alone(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    async with served(manager) as client:
+      # Not started yet: stack `b` comes after `a`.
+      response = await client.delete('/api/task/st-feed/eth', params={'actor': 'ops'})
+      assert response.status_code == 204
+      open_gate()
+      await reapplied(manager)
+      assert status(manager, Feed, 'eth') is None
+      # Left as stored (drifted once reconciled), not re-applied.
+      assert manager.stacks.get('b').status in ('applied', 'drifted')
+      assert (await manager.stacks.audit('b', limit=1))[0].actor != 'engine'
+      assert manager.stacks.get('a').status == 'applied'
+      assert (await client.get('/api/health')).json()['reapply'] == 'done'
+
+
+@pytest.mark.asyncio
+async def test_a_task_start_during_reapply_leaves_its_stack_alone(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    async with served(manager) as client:
+      response = await client.post(
+        '/api/task/st-feed/eth', json={'params': {'depth': 99}}, params={'actor': 'ops'}
+      )
+      assert response.status_code == 201, response.text
+      open_gate()  # at once: no wait for the reconciler to drift `b`
+      await reapplied(manager)
+      info = manager.runtime.get(Feed, 'eth')
+      assert info is not None and info.params.depth == 99
+      assert (await manager.stacks.audit('b', limit=1))[0].actor != 'engine'
+      assert manager.stacks.reapply_status == 'done'
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_task_start_during_reapply_does_not_skip_its_stack(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    async with served(manager) as client:
+      response = await client.post(
+        '/api/task/st-feed/eth',
+        json={'params': {'depth': 'x'}},
+        params={'actor': 'ops'},
+      )
+      assert response.status_code == 422, response.text
+      open_gate()
+      await reapplied(manager)
+      assert status(manager, Feed, 'eth') == 'running'
+      assert (await manager.stacks.audit('b', limit=1))[0].actor == 'engine'
+      assert manager.stacks.reapply_status == 'done'
+
+
+@pytest.mark.asyncio
+async def test_a_task_stop_of_the_stack_being_applied_waits_then_detaches_it(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    async with served(manager) as client:
+      stopping = asyncio.create_task(
+        client.delete('/api/task/st-gated/btc', params={'actor': 'ops'})
+      )
+      await asyncio.sleep(0.1)
+      assert not stopping.done()  # behind the apply of `a`
+      open_gate()
+      assert (await stopping).status_code == 204
+      await reapplied(manager)
+      state = manager.stacks.get('a')
+      assert (state.status, state.reason) == ('detached', 'st-gated/btc stopped by ops')
+      assert manager.stacks.get('b').status == 'applied'
+      assert manager.stacks.reapply_status == 'done'
+
+
+@pytest.mark.asyncio
+async def test_a_stack_a_person_applies_during_reapply_is_not_applied_again(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    async with served(manager) as client:
+      body = {'tasks': [{'process': 'st-feed', 'id': 'eth'}]}
+      applying = asyncio.create_task(apply(client, 'b', body, actor='ops'))
+      await asyncio.sleep(0.1)
+      assert not applying.done()  # behind the apply of `a`
+      open_gate()
+      await applying
+      await reapplied(manager)
+      assert manager.stacks.get('b').status == 'applied'
+      assert (await manager.stacks.audit('b', limit=1))[0].actor == 'ops'
+      assert manager.stacks.reapply_status == 'done'
+
+
+@pytest.mark.asyncio
+async def test_a_stack_pause_during_reapply_waits_and_the_reapply_goes_on(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    async with served(manager) as client:
+      token = (await client.post('/api/stacks/b/pause')).json()['plan']['token']
+      pausing = asyncio.create_task(
+        client.post('/api/stacks/b/pause', params={'confirm': token, 'actor': 'ops'})
+      )
+      await asyncio.sleep(0.1)
+      assert not pausing.done()  # behind the apply of `a`
+      open_gate()
+      assert (await pausing).status_code == 200
+      await reapplied(manager)
+      assert manager.stacks.reapply_status == 'done'
+      assert manager.stacks.get('a').status == 'applied'
+      assert manager.stacks.get('b').status == 'paused'
+      assert status(manager, Feed, 'eth') is None
+
+
+@pytest.mark.asyncio
+async def test_pause_all_during_reapply_then_resume_all_restores_every_stack(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    async with served(manager) as client:
+      token = (await client.post('/api/stacks/pause-all')).json()['token']
+      async with asyncio.timeout(1):  # not held by the re-apply's wait
+        response = await client.post(
+          '/api/stacks/pause-all', params={'confirm': token, 'actor': 'ops'}
+        )
+      assert response.status_code == 200, response.text
+      assert all(r['ok'] for r in response.json()['results'].values())
+      assert manager.stacks.reapply_status == 'stopped'
+      open_gate()
+      await asyncio.sleep(0.1)
+      assert manager.active() == []
+      assert {s.status for s in manager.stacks.all()} == {'paused'}
+
+      batch = (await client.post('/api/stacks/resume-all')).json()
+      assert sorted(p['stack'] for p in batch['plans']) == ['a', 'b']
+      response = await client.post(
+        '/api/stacks/resume-all', params={'confirm': batch['token'], 'actor': 'ops'}
+      )
+      assert response.status_code == 200, response.text
+      assert {s.status for s in manager.stacks.all()} == {'applied'}
+      assert status(manager, Gated, 'btc') == 'running'
+      assert status(manager, Feed, 'eth') == 'running'
+
+
+@pytest.mark.asyncio
+async def test_a_stop_rejected_or_a_no_op_does_not_end_reapply(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    async with served(manager) as client:
+      response = await client.post('/api/stacks/pause-all', params={'confirm': 'x'})
+      assert response.status_code == 409
+      response = await client.delete('/api/task/st-feed/none')
+      assert response.status_code == 204
+      assert manager.stacks.reapply_status == 'running'
+      open_gate()
+      await reapplied(manager)
+      assert {s.status for s in manager.stacks.all()} == {'applied'}
+
+
+@pytest.mark.asyncio
+async def test_a_stack_that_raises_is_failed_and_so_is_the_reapply(
+  tmp_path, monkeypatch
+):
+  path = tmp_path / 'engine.db'
+  manager = await held_reapply(path)
+  plan = manager.stacks.plan
+
+  async def broken(spec: StackSpec, **kwargs: Any):
+    if spec.name == 'a':
+      raise RuntimeError('boom')
+    return await plan(spec, **kwargs)
+
+  monkeypatch.setattr(manager.stacks, 'plan', broken)
+  async with manager:
+    await reapplied(manager)
+    assert manager.stacks.reapply_status == 'failed'
+    state = manager.stacks.get('a')
+    assert state.status == 'failed'
+    assert state.reason == "re-apply on start raised: RuntimeError('boom')"
+    assert manager.stacks.get('b').status == 'applied'
+
+
+@pytest.mark.asyncio
+async def test_shutdown_during_reapply_keeps_the_stack_to_reapply_next_start(tmp_path):
+  path = tmp_path / 'engine.db'
+  async with await held_reapply(path) as manager:
+    await until(lambda: status(manager, Gated, 'btc') == 'waiting')
+  async with make_manager(path).register(Gate, Gated) as manager:
+    assert manager.stacks.states['a'].status in ('applied', 'drifted')
 
 
 # Feed

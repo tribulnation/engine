@@ -23,6 +23,7 @@ from tribulnation.engine.runtime import Attempt, ControlAction, LogEntry, StateU
 from tribulnation.engine.runtime.control import Action
 from tribulnation.engine.analysis.graph import process_node
 from tribulnation.engine.analysis.wire import ProcessDecl
+from tribulnation.engine.stacks.model import ReapplyStatus
 
 from .stack_wire import StackEvent, StackRemovedEvent, StacksEvent
 
@@ -185,6 +186,9 @@ class HealthData(TypedDict):
   processes: list[str]
   tasks: int
   """Number of active tasks."""
+  reapply: ReapplyStatus
+  """The re-apply on start (`[daemon.stacks] reapply_on_start`, `ReapplyStatus`):
+  `running` until every stack is handled, while the API already serves."""
   sim: NotRequired[bool]
   """Present (true) only on a manager over the simulated venue (`tn engine sim`),
   whose `/api/sim` routes are mounted."""

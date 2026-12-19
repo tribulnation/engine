@@ -181,6 +181,8 @@ export type Health = {
   tasks: number
   /** Present (true) only on a manager over the simulated venue (`tn engine sim`), whose `/api/sim` routes are mounted */
   sim?: boolean
+  /** The stacks' re-apply on start, which runs while the API serves; absent from older managers */
+  reapply?: 'off' | 'running' | 'done' | 'stopped' | 'failed'
 } | {
   status: 'offline' | 'unknown'
 }
