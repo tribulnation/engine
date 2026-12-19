@@ -14,6 +14,7 @@ from tribulnation.engine.process import (
   State,
   Status,
   TaskInfo,
+  UnmetDependency,
 )
 from tribulnation.engine.runtime import Key, Runtime
 
@@ -283,3 +284,49 @@ async def test_key_functions_read_nothing_else(runtime: Runtime):
     AttributeError, match="only read self.params and self.id; 'tasks'"
   ):
     await runtime.start(ReadsTasks, 'x', QuoterParams(market='eth'))
+
+
+class PickyParams(BaseParams):
+  market: str = 'sol'
+  numeric: bool = False
+  bare: bool = False
+  """Require the feed by id only, so it can't be auto-started."""
+
+
+class Picky(Process[PickyParams], name='plan-picky'):
+  """Its key function returns an int, or a bare id, when asked to."""
+
+  @Handle.require(Feed)
+  def feed(self) -> Any:
+    if self.params.numeric:
+      return 1
+    if self.params.bare:
+      return self.params.market
+    return self.params.market, FeedParams(listen=self.params.market)
+
+  async def run(self):
+    events.append(f'picky {self.id} {self.params.market}')
+    await asyncio.Event().wait()
+
+
+async def test_refused_restarts_leave_the_task_running(runtime: Runtime, until: Until):
+  await runtime.start(Feed, 'eth', FeedParams(listen='other'))
+  await runtime.start(Picky, 'p')
+  await until(lambda: 'picky p sol' in events)
+  with pytest.raises(TypeError, match='returned int, not a str id'):
+    await runtime.restart(Picky, 'p', {'numeric': True})
+  with pytest.raises(ParamsConflict):
+    await runtime.restart(Picky, 'p', {'market': 'eth'})
+  with pytest.raises(UnmetDependency, match='plan-feed/btc'):
+    await runtime.restart(Picky, 'p', {'market': 'btc', 'bare': True})
+  info = runtime.get(Picky, 'p')
+  assert info is not None and info.status == 'running' and info.attempt == 1
+  assert info.params == PickyParams()
+
+
+async def test_restart_with_new_dependencies(runtime: Runtime, until: Until):
+  await runtime.start(Picky, 'p')
+  await until(lambda: 'picky p sol' in events)
+  await runtime.restart(Picky, 'p', {'market': 'eth'})
+  await until(lambda: 'picky p eth' in events)
+  assert status(runtime, Feed, 'eth') == 'running'

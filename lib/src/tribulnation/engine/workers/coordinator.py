@@ -41,6 +41,7 @@ from tribulnation.engine.runtime import (
   Task,
 )
 from tribulnation.engine.runtime.cells import Cell
+from tribulnation.engine.runtime.control import coerce_params
 from tribulnation.engine.runtime.graph import Graph, class_cycle
 from tribulnation.engine.runtime.runtime import check_constructible
 from tribulnation.engine.runtime.stopping import stop_layers
@@ -231,13 +232,14 @@ class Coordinator:
     key = Key(process.name, id)
     task = self.tasks.get(key)
     current_params = None if task is None else task.params
+    new_params = coerce_params(process, current_params if params is None else params)
     if task is not None and task.active:
+      self.graph.check(process, key, new_params)
       self.graph.reserved.add(key)
       try:
         await stop_task(self, task, 'requested')
       finally:
         self.graph.reserved.discard(key)
-    new_params = current_params if params is None else params
     return await launch(self, process, id, new_params, actor=actor, action='restart')
 
   def get(

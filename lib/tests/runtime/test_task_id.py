@@ -80,6 +80,21 @@ async def test_the_right_id_starts(runtime: Runtime, until: Until):
   assert listener is not None and listener.status == 'running'
 
 
+async def test_a_restart_under_another_id_leaves_the_task_running(
+  runtime: Runtime, until: Until
+):
+  await runtime.start(Listener, 'hl::BTC', ListenerParams(market='hl::BTC'))
+  await until(
+    lambda: (
+      (i := runtime.get(Listener, 'hl::BTC')) is not None and i.status == 'running'
+    )
+  )
+  with pytest.raises(TaskIdMismatch):
+    await runtime.restart(Listener, 'hl::BTC', {'market': 'hl::ETH'})
+  info = runtime.get(Listener, 'hl::BTC')
+  assert info is not None and info.status == 'running' and info.attempt == 1
+
+
 async def test_none_allows_any_id(runtime: Runtime, until: Until):
   await runtime.start(Free, 'anything')
   await until(

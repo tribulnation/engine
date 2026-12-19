@@ -19,6 +19,10 @@ Changed:
 
 1. **No `shutdown()` after a failed `setup()`:** for a process with loops or handlers, an attempt whose `setup()` raises or is cancelled now ends without `shutdown()` (it used to run with whatever `setup()` had set). `setup()` must not place orders or create anything that needs undoing; cleanup belongs in `shutdown()`, which may assume everything `setup()` set exists. A process with its own `run()` is unchanged ([Processes](../concepts/processes.md#loops-and-handlers)).
 
+Fixed:
+
+1. **Restart with refused params:** a restart checks the new params before it stops the task, so params a start would refuse (HTTP 422 for params that don't validate or a key function that returns the wrong type, 409 for a `task_id()` mismatch, a params conflict or an unmet dependency) now leave a running task running with its old params; it used to stop it first.
+
 ## From 0.14.2
 
 Upgrading to 0.14.3 needs nothing from you beyond an SDK at 4.6.0 or newer, which pip or uv pulls in with the engine.

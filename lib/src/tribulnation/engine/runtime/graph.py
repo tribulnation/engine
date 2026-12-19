@@ -244,6 +244,18 @@ class Graph:
       raise UnmetDependency(key_str(root), sorted(missing))
     return launches[::-1]
 
+  def check(self, process: type[Process[Any]], key: Key, params: BaseParams, /):
+    """Raise what starting `key` with these params would, without starting anything.
+
+    A restart calls it before it stops the task, so params that would be
+    refused leave the task running.
+
+    Raises:
+      TaskIdMismatch, TypeError: as `resolve_targets`.
+      ParamsConflict, UnmetDependency: as `plan`.
+    """
+    self.plan(process, key, resolve_targets(process, key.id, params))
+
   def requirers(self, key: Key, /) -> list[Task]:
     """Every active task that requires `key`, directly or transitively.
 
