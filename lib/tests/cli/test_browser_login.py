@@ -3,7 +3,9 @@
 from pathlib import Path
 import importlib
 
-from tribulnation.engine.config import EngineConfig
+import pytest
+
+from tribulnation.engine.config import EngineConfig, default_session_file
 
 
 def test_engine_config_and_gateway_forward_browser_settings(
@@ -42,3 +44,56 @@ port = 4132
   cli.gateway(socket=str(tmp_path / 'gateway.sock'), config=config, verbose=0)
   assert seen[0][2] == 4132
   assert seen[0][1]['example'].login == 'browser'
+
+
+ACCOUNT = """[accounts.example]
+venue = "evedex"
+login = "browser"
+delegate_private_key = "fixture-reference"
+owner_address = "0x0000000000000000000000000000000000000001"
+api_key = "TEST_API_KEY"
+"""
+
+
+def test_default_session_file_is_in_the_user_state_dir(tmp_path: Path, monkeypatch):
+  """Without session_file the session lives in the state dir, not next to engine.toml."""
+  monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
+  config = tmp_path / 'repo' / 'engine.toml'
+  config.parent.mkdir()
+  config.write_text(ACCOUNT)
+  cfg = EngineConfig.load(config)
+  path = Path(cfg.accounts['example'].session_file)
+  assert path == tmp_path / 'state/tribulnation/engine/example-session.json'
+  assert not path.is_relative_to(config.parent)
+
+
+def test_default_session_file_without_xdg_state_home(tmp_path: Path, monkeypatch):
+  """A missing or relative XDG_STATE_HOME falls back to ~/.local/state."""
+  monkeypatch.setenv('XDG_STATE_HOME', 'relative')
+  monkeypatch.setenv('HOME', str(tmp_path))
+  expected = tmp_path / '.local/state/tribulnation/engine/main-session.json'
+  assert default_session_file('main') == expected
+
+
+def test_default_session_file_refuses_unsafe_ids():
+  """An id that is not a plain file name needs an explicit session_file."""
+  for id in ('../x', 'a/b', '.hidden', ''):
+    with pytest.raises(ValueError, match='session_file'):
+      default_session_file(id)
+
+
+def test_browser_listener_rules_run_at_load(tmp_path: Path):
+  """[auth.browser] is checked by the SDK's rules when the config loads, not later
+  in the gateway: a public bind without an HTTPS public_url stops the load."""
+  config = tmp_path / 'engine.toml'
+  config.write_text(ACCOUNT + '[auth.browser]\nhost = "0.0.0.0"\n')
+  with pytest.raises(ValueError, match='public_url'):
+    EngineConfig.load(config)
+  config.write_text(ACCOUNT + '[auth.browser]\nport = 70000\n')
+  with pytest.raises(ValueError, match='port'):
+    EngineConfig.load(config)
+  config.write_text(
+    ACCOUNT + '[auth.browser]\nhost = "0.0.0.0"\npublic_url = "https://login.example"\n'
+  )
+  cfg = EngineConfig.load(config)
+  assert cfg.auth.browser.resolved().origin == 'https://login.example'
