@@ -90,7 +90,7 @@ restart = RestartPolicy(on='error', delay=2.0)
 
 When a run fails, the engine waits 2 seconds and starts a new **attempt**: a fresh instance of the class, with fresh States. Without this line, a failed task stays down.
 
-**It cleans up.** The engine calls `shutdown()` after every attempt, whatever ended it:
+**It cleans up.** The engine calls `shutdown()` after every attempt whose `setup()` returned, whatever ended it:
 
 ```python
 async def shutdown(self, reason: StopReason):
@@ -99,7 +99,7 @@ async def shutdown(self, reason: StopReason):
   self.log.info('cancelled the bid (%s)', reason)
 ```
 
-`setup()` cancels too. If the engine itself is killed, no `shutdown()` runs and the bid stays in the book, so each attempt starts by clearing what the last one may have left.
+`setup()` cancels too, but places nothing: if it fails, no `shutdown()` runs for that attempt. If the engine itself is killed, no `shutdown()` runs and the bid stays in the book, so each attempt starts by clearing what the last one may have left.
 
 ## Run it
 
@@ -154,7 +154,7 @@ The reason tells `shutdown()` why it runs: `requested` for a stop, `error` for a
 
 ## Recap
 
-`restart` decides whether a failed task comes back. `shutdown()` runs after every attempt, so cleanup has one place. A restart clears the task's memory, not the venue, so `setup()` checks what is already there.
+`restart` decides whether a failed task comes back. `shutdown()` runs after every attempt whose `setup()` returned, so cleanup has one place. A restart clears the task's memory, not the venue, so `setup()` checks what is already there.
 
 Delays that grow, restart budgets and every status are in [Supervision](../concepts/supervision.md).
 

@@ -67,7 +67,7 @@ Instances are built with no constructor arguments. The runtime sets `self.sdk`, 
 
 `run()` is one attempt and takes no arguments. Returning ends the attempt with reason `requested`.
 
-`shutdown(reason)` runs after every attempt that reached `run()`, before any restart, shielded from cancellation and bounded by `shutdown_timeout` (10 s, a class attribute). Cancel resting orders here, not in a `finally` in `run()`, which a stop can cut short. The tutorial's [Restarts and `shutdown()`](../tutorial/restarts.md) step does both, and [Supervision](supervision.md#cleanup) has the rules.
+`shutdown(reason)` runs after every attempt that reached `run()`, unless its `setup()` raised or was cancelled ([Loops and handlers](#loops-and-handlers)), before any restart, shielded from cancellation and bounded by `shutdown_timeout` (10 s, a class attribute). Cancel resting orders here, not in a `finally` in `run()`, which a stop can cut short. The tutorial's [Restarts and `shutdown()`](../tutorial/restarts.md) step does both, and [Supervision](supervision.md#cleanup) has the rules.
 
 ## Members
 
@@ -118,6 +118,7 @@ class Quoter(Process[QuoterParams]):
 ```
 
 - `setup()` runs first, inside the attempt; then loops and handlers run together in one asyncio `TaskGroup`. A process with its own `run()` gets no `setup()` call.
+- If `setup()` raises or is cancelled, the attempt ends without `shutdown()`. So `setup()` must not place orders or create anything that needs undoing; it reads and prepares, and may cancel what an earlier attempt left. Cleanup belongs in `shutdown()`, which may assume everything `setup()` set exists.
 - A loop runs once at the start, then whenever it is woken: by `self.quote.wake()`, by an update of a `wake_on` value, or by its timer (`every`, counted from the end of a run). Wakes during a run collapse into one next run and runs never overlap, so a body should read current values rather than count wakes.
 - A handler on a State gets the current value, then the latest after each update. A handler on a Stream gets every event in order, through an inbox of 1000 events by default (`queue_size`, `overflow`).
 - The first loop or handler that raises ends the attempt.

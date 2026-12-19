@@ -241,7 +241,11 @@ class Process(Generic[ParamsT]):
   async def setup(self):
     """Prepare an attempt before any loop or handler starts; a no-op unless overridden (docs: concepts/processes.md#loops-and-handlers).
 
-    Part of the attempt: an exception ends it, and `shutdown(reason)` still runs.
+    Part of the attempt: an exception or a cancellation ends it, and then
+    `shutdown(reason)` does not run for that attempt. So `setup()` must not
+    place orders or create anything that needs undoing: it reads and prepares
+    (it may cancel what an earlier attempt left), and cleanup belongs in
+    `shutdown()`.
     """
 
   async def run(self) -> Any:
@@ -261,7 +265,9 @@ class Process(Generic[ParamsT]):
     """Clean up one attempt. A no-op unless overridden.
 
     Runs once per attempt, shielded from cancellation and bounded by
-    `shutdown_timeout`, before any restart.
+    `shutdown_timeout`, before any restart. With loops or handlers, it runs
+    only if `setup()` returned, so it may assume everything `setup()` set
+    exists (docs: concepts/supervision.md#cleanup).
     """
 
   @overload

@@ -6,6 +6,7 @@ import logging
 import traceback
 
 from tribulnation.engine.process import ControlError, StopReason
+from tribulnation.engine.process.loops import may_shut_down
 
 from .stopping import cancel_run
 from .task import Attempt, Task
@@ -96,7 +97,8 @@ def abandon(runtime: 'Runtime', task: Task):
 async def run_attempt(runtime: 'Runtime', attempt: Attempt) -> Outcome:
   """Wait for requirements, run, then clean up; never raises for the task's own errors.
 
-  A failed wait or plan ends the attempt as an error, without cleanup.
+  A failed wait or plan ends the attempt as an error, without cleanup, and so
+  does a `setup()` that raised or was cancelled.
   """
   task = attempt.task
   try:
@@ -126,7 +128,11 @@ async def run_attempt(runtime: 'Runtime', attempt: Attempt) -> Outcome:
     logger.error('run failed', exc_info=exc)
 
   runtime.left_running(attempt)
-  overrun, cleanup_error = await clean_up(attempt, reason)
+  overrun, cleanup_error = False, None
+  if may_shut_down(attempt.instance):
+    overrun, cleanup_error = await clean_up(attempt, reason)
+  else:
+    logger.info('setup() did not complete: no shutdown(%r)', reason)
   runtime.released(attempt)
   return reason, error or cleanup_error, overrun, stuck
 

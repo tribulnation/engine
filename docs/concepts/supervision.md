@@ -52,7 +52,7 @@ Before the n-th consecutive restart the supervisor waits `min(delay * backoff **
 
 ## Cleanup
 
-`shutdown(reason)` runs once for every attempt that reached `running`, before any restart:
+`shutdown(reason)` runs once for every attempt that reached `running`, before any restart, unless its `setup()` raised or was cancelled ([Loops and handlers](processes.md#loops-and-handlers)):
 
 | Reason | Means |
 | --- | --- |

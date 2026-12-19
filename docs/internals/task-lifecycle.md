@@ -45,7 +45,7 @@ The restart budgets (`policy_attempts`, `restarts`) reset only with a new record
 
 ## Running and ending
 
-`enter_attempt` makes the attempt `current` for logging and RPCs and, with metrics on, installs the SDK Context that meters venue calls. `run()` then runs as its own asyncio task. However it ends, `left_running` sets `stopping` and cuts every requirement bound to the attempt. `clean_up` runs `shutdown(reason)` within `shutdown_timeout`; an overrun is kept as `late_cleanup` and blocks the key. `released` drops the attempt's own requirements and closes its Streams, and `supervise` finishes, recovers or restarts ([Supervision](../concepts/supervision.md#restart-policy)).
+`enter_attempt` makes the attempt `current` for logging and RPCs and, with metrics on, installs the SDK Context that meters venue calls. `run()` then runs as its own asyncio task. However it ends, `left_running` sets `stopping` and cuts every requirement bound to the attempt. `clean_up` runs `shutdown(reason)` within `shutdown_timeout`, unless the process has loops or handlers and its `setup()` did not return (`run_declared` marks the instance once it does); an overrun is kept as `late_cleanup` and blocks the key. `released` drops the attempt's own requirements and closes its Streams, and `supervise` finishes, recovers or restarts ([Supervision](../concepts/supervision.md#restart-policy)).
 
 <!-- next -->
 
