@@ -60,8 +60,11 @@ def gateway(
     typer.echo(f'Error: {exc}', err=True)
     raise typer.Exit(1) from exc
   sdk = MarketSDK(accounts=cfg.accounts)
+  # Only passed when used: SDK builds without browser login don't take `browser`.
+  options = {'browser': cfg.auth.browser.resolved()} if cfg.browser_login else {}
   run_configured(
-    lambda: serve_instrumented(run_gateway(path, sdk), daemon=cfg.daemon), cfg
+    lambda: serve_instrumented(run_gateway(path, sdk, **options), daemon=cfg.daemon),
+    cfg,
   )
 
 
