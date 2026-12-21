@@ -16,8 +16,8 @@
 > `hedged-maker` enters or exits a funding-arbitrage pair between two perp markets of the same asset as a maker. It rests a post-only quote on one market at a fixed edge against the other's price, and hedges each fill on the other market.
 
 ```bash
-# Bid for a 5000 USD long on hl::BTC, 10 bps under lighter::BTC's best bid, hedged short on lighter::BTC
-tn engine task start hedged-maker btc -p market=hl::BTC -p hedge=lighter::BTC -p side=buy -p size=5000 -p slice=500 -p edge_bps=10
+# Bid for a long on hl::BTC worth 5000 in its quote currency, 10 bps under lighter::BTC's best bid, hedged short on lighter::BTC
+tn engine task start hedged-maker btc -p market=hl::BTC -p hedge=lighter::BTC -p side=buy -p max_notional=5000 -p order_notional=500 -p edge_bps=10
 ```
 
 > [!IMPORTANT]
@@ -33,11 +33,11 @@ tn engine task start hedged-maker btc -p market=hl::BTC -p hedge=lighter::BTC -p
 | `market` | required | Market it quotes on |
 | `hedge` | required | Market where each fill on `market` is hedged, with `MARKET` orders |
 | `side` | required | `buy` or `sell` on `market` |
-| `size` | required | Position on `market` to stop at, as notional in `side`'s direction, in quote at the current price |
-| `slice` | required | Notional of the quote, in quote |
+| `max_notional` | required | Position on `market` to stop at, as notional in `side`'s direction at the current price, in `market`'s quote currency |
+| `order_notional` | required | Notional of the quote, in `market`'s quote currency |
 | `edge_bps` | `10` | Quote this far better than `hedge`'s best price, in basis points |
 | `requote_bps` | `2` | Move the quote once its price is this far from where it should be, in basis points |
-| `slippage` | `0.005` | Worst hedge price, as a fraction beyond `hedge`'s best price (`0.005` is 0.5%) |
+| `slippage_bps` | `50` | Worst hedge price, in basis points beyond `hedge`'s best price (`50` is 0.5%) |
 | `max_margin_ratio` | `0.5` | Pause while either venue's maintenance margin is above this share of its equity (`1` is liquidation) |
 
 The edge is gross: set `edge_bps` above the maker fee on `market` plus the taker fee on `hedge`, plus what you want to earn.
@@ -53,7 +53,7 @@ The edge is gross: set `edge_bps` above the maker fee on `market` plus the taker
 ## How it behaves
 
 1. On every book of `hedge` it works out the quote: buying, `edge_bps` under `hedge`'s best bid, rounded down to the tick; selling, `edge_bps` over its best ask, rounded up. A quote already resting within `requote_bps` of that price stays; otherwise it is cancelled and placed again, post-only. A post-only quote that would cross `market`'s book is refused by the venue and tried again on the next book.
-2. The quote is `slice` worth, cut to what is left of `size` and to the [margin limits](hedged_taker.md#margin), which are the same as `hedged-taker`'s. `size` is a target position, read from the venue at start and then moved by each fill, so a restart carries on from what the account holds; the other `side` with a lower `size` exits.
+2. The quote is `order_notional` worth, cut to what is left of `max_notional` and to the [margin limits](hedged_taker.md#margin), which are the same as `hedged-taker`'s. `max_notional` is a target position, read from the venue at start and then moved by each fill, so a restart carries on from what the account holds; the other `side` with a lower `max_notional` exits.
 3. Each fill of the quote, from the trades stream of `market`, is hedged on `hedge` as described in [Hedging](hedged_taker.md#hedging). After any fill the quote is replaced on the next book, and none rests while a fill is not hedged; `orders` follows. Before placing a new quote it reads the position from the venue, and waits while a fill has not yet come through the trades stream, so a late fill is never quoted over.
 4. Starting and stopping the task cancel every open order on `market` (see [Hedging](hedged_taker.md#hedging)).
 
@@ -81,7 +81,7 @@ class HedgedMakerParams(HedgedParams):
 
 
 class HedgedMaker(Hedged[HedgedMakerParams], name='hedged-maker'):
-  """Rest a post-only quote of `slice` on `market`, `edge_bps` better than `hedge`'s best price, until the position reaches `size`; each fill is hedged on `hedge`."""
+  """Rest a post-only quote of `order_notional` on `market`, `edge_bps` better than `hedge`'s best price, until the position reaches `max_notional`; each fill is hedged on `hedge`."""
 
   Params = HedgedMakerParams
   restart = RestartPolicy(on='error', delay=5.0)

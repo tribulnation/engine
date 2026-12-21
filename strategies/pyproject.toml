@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tribulnation-strategies"
-version = "0.2.0"
+version = "0.3.0"
 authors = [
   {name="Marcel Claramunt", email="marcel@tribulnation.com"}
 ]
 description = "Built-in strategies for the Tribulnation trading engine"
 # The engine's `strategies` extra pins this package back; widen both ranges together.
 dependencies = [
-  "tribulnation-engine>=0.15,<0.16",
+  "tribulnation-engine>=0.16,<0.17",
 ]
 requires-python = ">=3.12"
 readme = {file="README.md", content-type="text/markdown"}

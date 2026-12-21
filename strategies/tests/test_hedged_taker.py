@@ -1,4 +1,4 @@
-"""`hedged-taker` on the engine's simulated venue: it takes at an edge up to `size`, hedges each take with one confirmed order, hedges only the rest of a partial fill, pauses on an unknown fill, exits, respects margin and resumes from the venue position after a restart."""
+"""`hedged-taker` on the engine's simulated venue: it takes at an edge up to `max_notional`, hedges each take with one confirmed order, hedges only the rest of a partial fill, pauses on an unknown fill, exits, respects margin and resumes from the venue position after a restart."""
 
 from datetime import timedelta
 from decimal import Decimal
@@ -26,7 +26,7 @@ db = "{db}"
 [[tasks]]
 process = "hedged-taker"
 id      = "btc"
-args    = {{ market = "{a}", hedge = "{b}", side = "{side}", size = "{size}", slice = "1200"{args} }}
+args    = {{ market = "{a}", hedge = "{b}", side = "{side}", max_notional = "{size}", order_notional = "1200"{args} }}
 
 [sim]
 seed = 1
@@ -97,7 +97,7 @@ def placed(run: Run, account: str) -> list[Placed]:
 
 
 async def test_takes_up_to_size_and_hedges_each_take_once(tmp_path: Path):
-  """With `b` 20 bps above `a`, it buys `a` in slices up to 3000 USD, hedges each take with exactly one order of the same size on `b`, and publishes both legs' fills."""
+  """With `b` 20 bps above `a`, it buys `a` in orders of `order_notional` up to `max_notional` 3000, hedges each take with exactly one order of the same size on `b` priced 50 bps (`slippage_bps`) under its bid, and publishes both legs' fills."""
   async with simulate(config(tmp_path)) as run:
     updates: list[StreamUpdate] = []
     run.runtime.events.stream_handlers.append(updates.append)
@@ -109,12 +109,18 @@ async def test_takes_up_to_size_and_hedges_each_take_once(tmp_path: Path):
     takes, hedges = placed(run, 'a'), placed(run, 'b')
     assert [o.qty for o in hedges] == [o.qty for o in takes]
     assert {o.type for o in takes + hedges} == {'MARKET'}
+    assert all(
+      Decimal('60120') * Decimal('0.994')
+      < o.price
+      < Decimal('60120') * Decimal('0.996')
+      for o in hedges
+    )
     markets = {u.event.market for u in updates if u.name == 'fills'}  # type: ignore[attr-defined]
     assert markets == {A, B}
 
 
 async def test_resumes_from_the_venue_position(tmp_path: Path):
-  """Holding a hedged 0.03 long on `a` already, a buy of `size` 3000 (0.05) adds only the 0.02 left."""
+  """Holding a hedged 0.03 long on `a` already, a buy of `max_notional` 3000 (0.05) adds only the 0.02 left."""
   async with simulate(config(tmp_path, position='0.03')) as run:
     await run.until(lambda: run.sim.position_at(A).size >= Decimal('0.049'))
     await run.until(lambda: run.sim.position_at(B).size == -run.sim.position_at(A).size)
@@ -131,7 +137,7 @@ async def test_no_edge_no_trade(tmp_path: Path):
 
 
 async def test_exits_by_trading_the_other_way(tmp_path: Path):
-  """`side = sell` with `size = 0` sells a hedged 0.05 long on `a` back to flat while `a` is above `b`."""
+  """`side = sell` with `max_notional = 0` sells a hedged 0.05 long on `a` back to flat while `a` is above `b`."""
   cfg = config(
     tmp_path, side='sell', size='0', basis_a='0.002', basis_b='0', position='0.05'
   )
@@ -207,7 +213,7 @@ async def test_tight_margin_pauses(tmp_path: Path):
 async def test_restart_does_not_trade_size_twice(
   tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
-  """A kill and restart mid-entry carries on from the venue position: it stops at `size`, with both legs matching and no error."""
+  """A kill and restart mid-entry carries on from the venue position: it stops at `max_notional`, with both legs matching and no error."""
   async with simulate(config(tmp_path)) as run:
     await run.until(
       lambda: 0 < run.sim.position_at(A).size == -run.sim.position_at(B).size

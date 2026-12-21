@@ -1,7 +1,7 @@
 """Shared base of the hedged strategies: trade one perp market and hedge every fill on another.
 
 A task treats its two markets on the account as its own. It cancels the open orders on
-`market` when it starts and stops, caps the position on `market` at `size`, and hedges
+`market` when it starts and stops, caps the position on `market` at `max_notional`, and hedges
 its fills on `hedge` with confirmed `MARKET` orders.
 """
 
@@ -32,12 +32,12 @@ class HedgedParams(BaseParams):
   """Market where each fill on `market` is hedged with a `MARKET` order."""
   side: Literal['buy', 'sell']
   """Side on `market`; the hedge takes the other side."""
-  size: Decimal
-  """Position on `market` to stop at, as notional in `side`'s direction, in quote at the current price."""
-  slice: Decimal
-  """Notional of each order, in quote."""
-  slippage: Decimal = Decimal('0.005')
-  """Worst hedge price, as a fraction beyond the hedge market's best price (0.005 is 0.5%)."""
+  max_notional: Decimal
+  """Position on `market` to stop at, as notional in `side`'s direction at the current price, in `market`'s quote currency."""
+  order_notional: Decimal
+  """Notional of each order, in `market`'s quote currency."""
+  slippage_bps: Decimal = Decimal(50)
+  """Worst hedge price, in basis points beyond the hedge market's best price (50 is 0.5%)."""
   edge_bps: Decimal = Decimal(10)
   """Trade only at prices this far better than the hedge market's best price, in basis points."""
   max_margin_ratio: Decimal = Decimal('0.5')
@@ -116,7 +116,9 @@ class Hedged(Process[P]):
     best = book.asks if side > 0 else book.bids
     if not best:
       return
-    price = rules.round_price(best[0].price * (1 + side * self.params.slippage))
+    price = rules.round_price(
+      best[0].price * (1 + side * self.params.slippage_bps / BPS)
+    )
     if abs(qty) >= rules.min_qty(price):
       filled = await self.place(self.params.hedge, qty=qty, price=price)
       if filled is not None:
@@ -140,7 +142,7 @@ class Hedged(Process[P]):
       return response.filled_qty.copy_sign(qty)
 
   async def order_qty(self, price: Decimal) -> Decimal | None:
-    """Base quantity of the next order on `market` at `price`: `slice`, cut to what is left of `size` and to what both venues can open; None while paused, a hedge is pending or it is under the minimum."""
+    """Base quantity of the next order on `market` at `price`: `order_notional`, cut to what is left of `max_notional` and to what both venues can open; None while paused, a hedge is pending or it is under the minimum."""
     p = self.params
     a, b, x, y = await asyncio.gather(
       self.market.collateral(ttl=TTL),
@@ -155,8 +157,8 @@ class Hedged(Process[P]):
     if self.paused.update(reason) and reason:
       self.log.warning('paused: %s', reason)
     if reason is None and abs(self.unhedged) < self.hedge_rules.min_qty(price):
-      left = p.size - self.position * self.sign * price
-      return self.rules.notional2qty(min(p.slice, left, x, y), price=price)
+      left = p.max_notional - self.position * self.sign * price
+      return self.rules.notional2qty(min(p.order_notional, left, x, y), price=price)
 
   def edge_price(self, price: Decimal) -> Decimal:
     """`edge_bps` better than `price` for `side` on `market`, rounded away from it to the tick."""

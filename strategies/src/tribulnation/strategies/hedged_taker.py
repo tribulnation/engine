@@ -12,7 +12,7 @@ class HedgedTakerParams(HedgedParams):
 
 
 class HedgedTaker(Hedged[HedgedTakerParams], name='hedged-taker'):
-  """Take `slice` on `market` whenever its best price beats `hedge`'s by `edge_bps`, until the position reaches `size`; each fill is hedged on `hedge`."""
+  """Take `order_notional` on `market` whenever its best price beats `hedge`'s by `edge_bps`, until the position reaches `max_notional`; each fill is hedged on `hedge`."""
 
   Params = HedgedTakerParams
   restart = RestartPolicy(on='error', delay=5.0)

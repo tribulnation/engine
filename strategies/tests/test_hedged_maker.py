@@ -1,4 +1,4 @@
-"""`hedged-maker` on the engine's simulated venue: it rests a quote at the edge, publishes it, hedges each fill once, stops at `size` and cancels its market's orders at start and stop."""
+"""`hedged-maker` on the engine's simulated venue: it rests a quote at the edge, publishes it, hedges each fill once, stops at `max_notional` and cancels its market's orders at start and stop."""
 
 from decimal import Decimal
 from pathlib import Path
@@ -24,7 +24,7 @@ db = "{db}"
 [[tasks]]
 process = "hedged-maker"
 id      = "btc"
-args    = {{ market = "{a}", hedge = "{b}", side = "buy", size = "{size}", slice = "1200", edge_bps = "10" }}
+args    = {{ market = "{a}", hedge = "{b}", side = "buy", max_notional = "{size}", order_notional = "1200", edge_bps = "10" }}
 
 [sim]
 seed = 1
@@ -92,7 +92,7 @@ async def test_fill_is_hedged_once_and_streamed(tmp_path: Path):
 
 
 async def test_stops_at_size(tmp_path: Path):
-  """Each dip of `a` through the quote fills it; after the third the position is at `size` and no quote rests."""
+  """Each dip of `a` through the quote fills it; after the third the position is at `max_notional` and no quote rests."""
   async with simulate(config(tmp_path)) as run:
     for _ in range(3):
       await run.until(lambda: len(run.sim.resting(A)) == 1)
@@ -127,7 +127,7 @@ async def test_start_cancels_orders_left_on_the_market(tmp_path: Path):
 
 
 async def test_late_fill_is_not_quoted_over(tmp_path: Path):
-  """With `a`'s fills 2 s late on the trades stream, a move of `b` after a fill replaces no quote until the fill arrives, so the position never passes one slice."""
+  """With `a`'s fills 2 s late on the trades stream, a move of `b` after a fill replaces no quote until the fill arrives, so the position never passes one `order_notional`."""
   lag = """
 [[sim.faults]]
 kind    = "trades_lag"

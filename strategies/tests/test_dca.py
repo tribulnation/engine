@@ -22,7 +22,7 @@ db = "{db}"
 [[tasks]]
 process = "dca"
 id      = "btc"
-args    = {{ market = "{market}", notional = "{notional}", total_notional = "{total}", interval = 0.2, max_price = "61000" }}
+args    = {{ market = "{market}", order_notional = "{notional}", total_notional = "{total}", interval = 0.2, max_price = "61000" }}
 
 [sim]
 seed = 1

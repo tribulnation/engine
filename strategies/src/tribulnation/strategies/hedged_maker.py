@@ -17,7 +17,7 @@ class HedgedMakerParams(HedgedParams):
 
 
 class HedgedMaker(Hedged[HedgedMakerParams], name='hedged-maker'):
-  """Rest a post-only quote of `slice` on `market`, `edge_bps` better than `hedge`'s best price, until the position reaches `size`; each fill is hedged on `hedge`."""
+  """Rest a post-only quote of `order_notional` on `market`, `edge_bps` better than `hedge`'s best price, until the position reaches `max_notional`; each fill is hedged on `hedge`."""
 
   Params = HedgedMakerParams
   restart = RestartPolicy(on='error', delay=5.0)
