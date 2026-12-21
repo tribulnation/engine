@@ -24,7 +24,7 @@ tn engine task start hedged-maker btc -p market=hl::BTC -p hedge=lighter::BTC -p
 > The strategy treats its two markets on the account as its own. Don't hold other positions or orders on `market` or `hedge` in that account while it runs: it reads both positions when it starts, hedges on `hedge` whatever leaves them unmatched, and cancels every open order on `market` when it starts and stops.
 
 > [!NOTE]
-> Both venues must confirm orders (`place_order(confirm=)`, SDK 4.6 and later); the task refuses to start otherwise.
+> Every order is placed with `place_order(confirm=)` (SDK 5), so its fill is known or explicitly unknown.
 
 ## Params
 

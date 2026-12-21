@@ -26,7 +26,7 @@ tn engine task start hedged-taker btc-exit -p market=hl::BTC -p hedge=lighter::B
 > The strategy treats its two markets on the account as its own. Don't hold other positions or orders on `market` or `hedge` in that account while it runs: it reads both positions when it starts, hedges on `hedge` whatever leaves them unmatched, and cancels every open order on `market` when it starts and stops.
 
 > [!NOTE]
-> Both venues must confirm orders (`place_order(confirm=)`, SDK 4.6 and later); the task refuses to start otherwise.
+> Every order is placed with `place_order(confirm=)` (SDK 5), so its fill is known or explicitly unknown.
 
 ## Params
 
@@ -197,9 +197,6 @@ class Hedged(Process[P]):
     self.market, self.hedge = await asyncio.gather(
       self.sdk.perp_market(p.market), self.sdk.perp_market(p.hedge)
     )
-    for m in (self.market, self.hedge):
-      if not m.confirms_orders():
-        raise ValueError(f'{m.id} cannot confirm orders')
     # Positions after the cancel, so a leftover quote can't fill unseen in between.
     self.rules, self.hedge_rules, _ = await asyncio.gather(
       self.market.rules(), self.hedge.rules(), self.market.cancel_open_orders()

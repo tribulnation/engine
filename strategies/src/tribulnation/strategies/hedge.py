@@ -72,9 +72,6 @@ class Hedged(Process[P]):
     self.market, self.hedge = await asyncio.gather(
       self.sdk.perp_market(p.market), self.sdk.perp_market(p.hedge)
     )
-    for m in (self.market, self.hedge):
-      if not m.confirms_orders():
-        raise ValueError(f'{m.id} cannot confirm orders')
     # Positions after the cancel, so a leftover quote can't fill unseen in between.
     self.rules, self.hedge_rules, _ = await asyncio.gather(
       self.market.rules(), self.hedge.rules(), self.market.cancel_open_orders()
