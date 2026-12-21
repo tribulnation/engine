@@ -8,6 +8,8 @@ import tomllib
 import pydantic
 
 from tribulnation.sdk import Account
+from tribulnation.sdk.gateway.config import BrowserConfig
+from tribulnation.sdk.impl.accounts import configured_accounts
 
 from tribulnation.engine.event_loop import EventLoop
 
@@ -230,6 +232,13 @@ def workers_socket(gateway: str, /) -> str:
   return str(path.with_name(f'{path.stem}-workers{path.suffix}'))
 
 
+class AuthConfig(ConfigModel):
+  """Gateway authentication configuration; listeners start only for opted-in accounts."""
+
+  browser: BrowserConfig = BrowserConfig()
+  """Shared [auth.browser] settings passed to the SDK gateway."""
+
+
 class EngineConfig(ConfigModel):
   """Full engine configuration.
 
@@ -265,6 +274,8 @@ class EngineConfig(ConfigModel):
   """Top-level engine process-loading configuration."""
   daemon: DaemonConfig = DaemonConfig()
   """Manager, gateway, database, and log configuration."""
+  auth: AuthConfig = AuthConfig()
+  """Gateway wallet-login listener configuration."""
   accounts: dict[str, 'Account'] = {}
   """Named accounts keyed by ID (e.g. ``'dydx-main'``), parsed from ``[accounts.*]``."""
   tasks: list[TaskConfig] = []
@@ -286,6 +297,5 @@ class EngineConfig(ConfigModel):
       data = tomllib.load(f)
 
     cfg = cls.model_validate(data)
-    for acc in cfg.accounts.values():
-      acc.verify_env_vars()
+    cfg.accounts = configured_accounts(cfg.accounts, p.parent)
     return cfg

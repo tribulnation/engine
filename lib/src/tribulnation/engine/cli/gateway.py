@@ -61,7 +61,10 @@ def gateway(
     raise typer.Exit(1) from exc
   sdk = MarketSDK(accounts=cfg.accounts)
   run_configured(
-    lambda: serve_instrumented(run_gateway(path, sdk), daemon=cfg.daemon), cfg
+    lambda: serve_instrumented(
+      run_gateway(path, sdk, browser=cfg.auth.browser), daemon=cfg.daemon
+    ),
+    cfg,
   )
 
 

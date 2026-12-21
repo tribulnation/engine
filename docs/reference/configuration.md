@@ -51,6 +51,7 @@ levels = { "tribulnation.dydx" = "INFO" }
 | `[daemon.gc]` | [GC tuning](../concepts/metrics.md#tuning-the-loop) | the manager, the gateway, workers |
 | `[daemon.stacks]` | the apply timeout, the reconcile interval, [re-apply on start](../concepts/stacks.md#engine-restarts) | the manager |
 | `[daemon.metrics]` | on or off, storage tiers, `max_series` ([storage](../concepts/metrics.md#storage)) | the manager, workers |
+| `[auth.browser]` | the gateway's [EVEDEX wallet-login](#evedex-wallet-login) listener: host, port, `public_url` | the gateway; checked when any process loads the file |
 | `[accounts.*]` | one SDK account per venue | the gateway; the manager, for its market picker |
 | `[[tasks]]` | tasks started at startup, as actor `config` | the manager, `tn engine check` |
 | `[logging]` | log levels of other loggers | every engine process |
@@ -76,6 +77,35 @@ A few rules apply across sections:
 - **Secrets**: account values that start with `$` name an environment variable. The launcher, the gateway, the manager and workers first load `.env` from the config file's directory. A variable that is not set is an error when the config loads, unless the account is `public`.
 - **Task arguments**: `args` in `[[tasks]]` holds the task's params, validated like params from any other start. They are not arguments to `run()`.
 - **Missing file**: loading a path that does not exist raises an error; the engine does not fall back to defaults.
+
+## EVEDEX wallet login
+
+The gateway accepts the SDK's opt-in browser login in `engine.toml`:
+
+```toml
+[accounts.evedex]
+venue = "evedex"
+delegate_private_key = "$EVEDEX_DELEGATE_PRIVATE_KEY"
+owner_address = "$EVEDEX_OWNER_ADDRESS"
+api_key = "$EVEDEX_API_KEY"
+login = "browser"
+session_file = "~/.local/state/tribulnation/engine/evedex-session.json"
+
+[auth.browser]
+host = "127.0.0.1"
+port = 3122
+```
+
+The gateway prints the wallet-login URL. The listener only answers requests for its
+own origin, `http://127.0.0.1:3122` by default: forward the same local port
+(`ssh -N -L 3122:127.0.0.1:3122 user@your-vm`) and open the printed URL as is. Another
+local port, or `localhost` in place of `127.0.0.1`, gets `403 Unexpected login origin`.
+
+`session_file` is required with `login = "browser"`; the engine refuses the account
+without it. Keep it private, on persistent storage and outside any repository that
+holds `engine.toml`; a relative path is relative to `engine.toml`, and `~` is expanded.
+
+Setup, session refresh, HTTPS proxies and supported wallets are in the [SDK gateway guide](https://github.com/tribulnation/sdk/blob/main/docs/gateway.md#evedex-browser-login).
 
 ## Logging
 
