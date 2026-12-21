@@ -80,8 +80,8 @@ class Stacks:
   reapplying: asyncio.Task[None] | None = None
   """The background re-apply on start, from `start_reapply`."""
   reapply_skip: set[str] = field(default_factory=set)
-  """Stacks the re-apply on start leaves alone: a person stopped one of their tasks, or
-  started or restarted one and the engine accepted it."""
+  """Stacks the re-apply on start leaves alone: changed by a person while it runs
+  (applied, paused, resumed or deleted, or one of its tasks stopped, started or restarted)."""
 
   def __post_init__(self):
     self.db = StackStore(self.store)
@@ -146,21 +146,21 @@ class Stacks:
 
   def skip(self, key: str):
     """Make the running re-apply on start leave task `key`'s stack alone."""
-    if (
-      self.reapply_status == 'running' and (name := self.members().get(key)) is not None
-    ):
-      if name not in self.reapply_skip:
-        logger.info('re-apply on start leaves stack %s: task %s changed', name, key)
+    if (name := self.members().get(key)) is not None:
+      self.leave(name, f'task {key} changed')
+
+  def leave(self, name: str, why: str):
+    """Make the running re-apply on start leave stack `name` alone."""
+    if self.reapply_status == 'running' and name not in self.reapply_skip:
+      logger.info('re-apply on start leaves stack %s: %s', name, why)
       self.reapply_skip.add(name)
 
   async def reapply(self) -> bool:
     """Re-apply every `applied` or `drifted` stack once, as actor `engine`.
 
     A stack whose plan has errors, or whose apply raises, is `failed`. A stack a person
-    changed since it started (paused, deleted, applied, or one of its tasks, `skip`) is
-    left as it is. False if a stack raised.
+    changed since it started (`reapply_skip`) is left as it is. False if a stack raised.
     """
-    started = now()
     ok = True
     for name, state in list(self.states.items()):
       if state.status not in ENFORCED:
@@ -171,7 +171,6 @@ class Stacks:
           stored is None
           or stored.status not in ENFORCED
           or stored.spec != state.spec
-          or (stored.applied_at is not None and stored.applied_at >= started)
           or name in self.reapply_skip
         ):
           continue  # changed by a person meanwhile
@@ -382,6 +381,8 @@ class Stacks:
     pause = action == 'pause'
     plan, normalized = await self.plan(spec, pause=pause)
     confirmed(plan, confirm)
+    if action != 'reapply':
+      self.leave(spec.name, f'{action} by {actor}')
     stored = self.states.get(spec.name)
     state = StackState(
       spec=normalized,
@@ -432,6 +433,7 @@ class Stacks:
       spec = self.get(name).spec
       plan, _ = await self.plan(spec, delete=True, release=release)
       confirmed(plan, confirm)
+      self.leave(name, f'deleted by {actor}')
       state = replace(self.states[name], status='deleting', reason=None)
       result = await self.run(plan, state, actor=actor)
       entry = AuditEntry(
