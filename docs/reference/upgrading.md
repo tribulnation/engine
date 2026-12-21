@@ -15,11 +15,15 @@ What changes when you move an engine project or database from an older release.
 
 ## From 0.15.1
 
-Upgrading to the next release needs nothing from you. On its first start the engine adds a `task_state` table to `engine.db`; rolling back is safe, since an older engine ignores it.
+Upgrading to 0.16.0 needs nothing from you beyond moving the built-in strategies with it: tribulnation-strategies 0.3.0 requires engine 0.16, and the engine's `strategies` extra requires strategies 0.3. On its first start the engine adds a `task_state` table to `engine.db`; rolling back is safe, since an older engine ignores it.
 
 New:
 
 1. **Durable States:** `State[T](default, durable=True)` keeps its value across attempts and engine restarts, in `engine.db`, until the task is purged ([Processes](../concepts/processes.md#durable-states)).
+
+Changed:
+
+1. **DCA `spent` is durable:** the built-in `dca` strategy keeps `spent` across restarts of the task and of the engine, so `total_notional` counts every buy until the task is purged; it used to count from zero after a restart ([DCA](../strategies/dca.md)).
 
 ## From 0.15.0
 

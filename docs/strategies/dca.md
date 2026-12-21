@@ -41,7 +41,7 @@ tn engine task start dca btc -p market=hl::BTC -p notional=100 -p total_notional
 1. Buys happen on clock slots: multiples of `interval` since 1970-01-01 UTC, so `P1D` buys at 00:00 UTC and `PT6H` at 00:00, 06:00, 12:00 and 18:00 UTC. The first buy is at the next slot after the task starts.
 2. Each buy sizes `notional` at the best ask, rounded down to the market's step size, and sends it as a `MARKET` order capped at `max_price`. It waits up to 5 seconds for the venue to confirm the fill. A notional below the market's minimum order size places nothing.
 3. It stops once one more buy would take `spent` past `total_notional`.
-4. An error restarts the task after a minute, and it waits for the next slot: a slot is bought at most once. `spent` resets on restart, so after a restart `total_notional` counts from zero again. Durable state is planned.
+4. An error restarts the task after a minute, and it waits for the next slot: a slot is bought at most once. `spent` is a [durable State](../concepts/processes.md#durable-states): it survives restarts of the task and of the engine, and a restart with new params, so `total_notional` counts every buy until the task is purged.
 
 ## Source
 
@@ -81,8 +81,8 @@ class Dca(Process[DcaParams], name='dca'):
 
   Params = DcaParams
   restart = RestartPolicy(on='error', delay=60.0)
-  spent = State[Decimal](Decimal(0))
-  """Quote spent, at the ask of each buy. Resets on restart."""
+  spent = State[Decimal](Decimal(0), durable=True)
+  """Quote spent, at the ask of each buy. Kept across restarts until the task is purged."""
 
   async def run(self):
     p = self.params

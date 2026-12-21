@@ -31,8 +31,8 @@ class Dca(Process[DcaParams], name='dca'):
 
   Params = DcaParams
   restart = RestartPolicy(on='error', delay=60.0)
-  spent = State[Decimal](Decimal(0))
-  """Quote spent, at the ask of each buy. Resets on restart."""
+  spent = State[Decimal](Decimal(0), durable=True)
+  """Quote spent, at the ask of each buy. Kept across restarts until the task is purged."""
 
   async def run(self):
     p = self.params
