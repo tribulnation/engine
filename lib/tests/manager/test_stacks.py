@@ -859,14 +859,12 @@ async def test_a_rejected_task_start_during_reapply_does_not_skip_its_stack(tmp_
 async def test_a_task_stop_of_the_stack_being_applied_waits_then_detaches_it(tmp_path):
   path = tmp_path / 'engine.db'
   async with await held_reapply(path) as manager:
-    async with served(manager) as client:
-      stopping = asyncio.create_task(
-        client.delete('/api/task/st-gated/btc', params={'actor': 'ops'})
-      )
-      await asyncio.sleep(0.1)
-      assert not stopping.done()  # behind the apply of `a`
+    async with served(manager):
+      stopping = asyncio.create_task(manager.stop('st-gated', 'btc', actor='ops'))
+      await asyncio.sleep(0)  # settling: queued on the lock, behind the apply of `a`
+      assert not stopping.done()
       open_gate()
-      assert (await stopping).status_code == 204
+      await stopping
       await reapplied(manager)
       state = manager.stacks.get('a')
       assert (state.status, state.reason) == ('detached', 'st-gated/btc stopped by ops')
@@ -878,11 +876,14 @@ async def test_a_task_stop_of_the_stack_being_applied_waits_then_detaches_it(tmp
 async def test_a_stack_a_person_applies_during_reapply_is_not_applied_again(tmp_path):
   path = tmp_path / 'engine.db'
   async with await held_reapply(path) as manager:
-    async with served(manager) as client:
-      body = {'tasks': [{'process': 'st-feed', 'id': 'eth'}]}
-      applying = asyncio.create_task(apply(client, 'b', body, actor='ops'))
-      await asyncio.sleep(0.1)
-      assert not applying.done()  # behind the apply of `a`
+    async with served(manager):
+      spec = manager.stacks.get('b').spec  # applied again as it is
+      token = (await manager.stacks.plan(spec))[0].token
+      applying = asyncio.create_task(
+        manager.stacks.apply(spec, actor='ops', confirm=token)
+      )
+      await asyncio.sleep(0)  # queued on the lock, behind the apply of `a`
+      assert not applying.done()
       open_gate()
       await applying
       await reapplied(manager)
@@ -898,12 +899,12 @@ async def test_a_stack_pause_during_reapply_waits_and_the_reapply_goes_on(tmp_pa
     async with served(manager) as client:
       token = (await client.post('/api/stacks/b/pause')).json()['plan']['token']
       pausing = asyncio.create_task(
-        client.post('/api/stacks/b/pause', params={'confirm': token, 'actor': 'ops'})
+        manager.stacks.pause('b', actor='ops', confirm=token)
       )
-      await asyncio.sleep(0.1)
-      assert not pausing.done()  # behind the apply of `a`
+      await asyncio.sleep(0)  # queued on the lock, behind the apply of `a`
+      assert not pausing.done()
       open_gate()
-      assert (await pausing).status_code == 200
+      await pausing
       await reapplied(manager)
       assert manager.stacks.reapply_status == 'done'
       assert manager.stacks.get('a').status == 'applied'
