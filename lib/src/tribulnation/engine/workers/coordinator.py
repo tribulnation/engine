@@ -42,7 +42,7 @@ from tribulnation.engine.runtime import (
 )
 from tribulnation.engine.runtime.cells import Cell
 from tribulnation.engine.runtime.control import coerce_params
-from tribulnation.engine.runtime.graph import Graph, class_cycle
+from tribulnation.engine.runtime.graph import Graph, class_cycle, resolve_targets
 from tribulnation.engine.runtime.runtime import check_constructible
 from tribulnation.engine.runtime.stopping import stop_layers
 from tribulnation.engine.runtime.task import key_str, now
@@ -234,7 +234,7 @@ class Coordinator:
     current_params = None if task is None else task.params
     new_params = coerce_params(process, current_params if params is None else params)
     if task is not None and task.active:
-      self.graph.check(process, key, new_params)
+      self.graph.plan(process, key, resolve_targets(process, id, new_params))
       self.graph.reserved.add(key)
       try:
         await stop_task(self, task, 'requested')
