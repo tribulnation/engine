@@ -1,6 +1,6 @@
 """Attribute Python log records to the attempt that emitted them."""
 
-from typing_extensions import Any, Callable
+from typing_extensions import Callable
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime, timezone
