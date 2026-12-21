@@ -59,7 +59,7 @@ tn engine sim
 
 ```
 13:22:49  tribulnation.engine.runtime               start mid/btc by config
-Sim manager  http://localhost:3121  db=engine.db  markets=sim:perp:BTC
+Sim manager  http://localhost:3121  db=engine.sim.db  markets=sim:perp:BTC
 sim panel: http://localhost:3121/ (Sim tab)
 INFO:     Started server process [4156171]
 13:22:50  mid.Mid                                   mid 60004.85

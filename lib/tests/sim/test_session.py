@@ -76,7 +76,7 @@ CONFIG = """[engine]
 processes = ["toy.ticker:Ticker"{processes}]
 
 [daemon]
-db = "{db}"
+db = "engine.db"
 
 [[tasks]]
 process = "ticker"
@@ -103,7 +103,6 @@ def write(
   (root / 'toy' / 'lingering.py').write_text(LINGERING)
   task = f'\n[[tasks]]\nprocess = "{lingering.lower()}"\nid = "s"\n'
   text = CONFIG.format(
-    db=root.parent / 'engine.db',
     volatility=volatility,
     processes=f', "toy.lingering:{lingering}"' if lingering else '',
     tasks=task if lingering else '',
@@ -127,6 +126,35 @@ async def session(tmp_path: Path) -> AsyncIterator[SimSession]:
     await s.close()
     if str(root) in sys.path:
       sys.path.remove(str(root))
+
+
+@pytest.mark.parametrize(
+  ('name', 'db'),
+  [
+    ('engine.sim.toml', 'engine.sim.db'),
+    ('engine.toml', 'engine.sim.db'),
+    ('btc.sim.toml', 'btc.sim.db'),
+  ],
+)
+@pytest.mark.asyncio
+async def test_the_sim_keeps_its_own_db_beside_its_config(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, db: str
+):
+  """`[daemon] db = "engine.db"` is ignored: a live manager's `engine.db` there is never opened."""
+  (tmp_path / 'toy').mkdir()
+  write(tmp_path)
+  config = (tmp_path / 'engine.sim.toml').rename(tmp_path / name)
+  monkeypatch.chdir(tmp_path)
+  monkeypatch.syspath_prepend(tmp_path)
+  s = SimSession(config)
+  await s.open()
+  try:
+    await s.start()
+    await s.stop()
+  finally:
+    await s.close()
+  assert (tmp_path / db).exists()
+  assert not (tmp_path / 'engine.db').exists()
 
 
 class Socket:
