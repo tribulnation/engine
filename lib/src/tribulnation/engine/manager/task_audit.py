@@ -178,7 +178,6 @@ async def insert(store: Store, entry: TaskAuditEntry, /) -> int:
   row = cur.lastrowid
   assert row is not None
   await store.conn.execute('DELETE FROM task_audit WHERE id <= ?', (row - KEEP,))
-  await store.conn.commit()
   return row
 
 
@@ -188,7 +187,6 @@ async def update(store: Store, row: int, entry: TaskAuditEntry, /):
     'UPDATE task_audit SET entry=? WHERE id=?',
     (entry_adapter.dump_json(entry).decode(), row),
   )
-  await store.conn.commit()
 
 
 async def entries(

@@ -8,10 +8,13 @@ from decimal import Decimal
 from functools import partial
 import time
 
+import pydantic
+
 from tribulnation.engine.process import Readable, State
 
+from .durable import DurableValues, StateKey, adapter, stored
 from .streams import LocalInbox
-from .task import now
+from .task import Key, now
 
 T = TypeVar('T')
 
@@ -137,6 +140,28 @@ class LocalCell(Cell[T]):
     if changed:
       self.set(value)
     return changed
+
+
+@dataclass(eq=False)
+class DurableCell(LocalCell[T]):
+  """A durable State's value: every `set` that changes it is also stored."""
+
+  key: StateKey = field(kw_only=True)
+  values: DurableValues = field(kw_only=True)
+  adapter: pydantic.TypeAdapter[T] = field(kw_only=True)
+
+  def set(self, value: T, /):
+    """Serialize and store the value, then `LocalCell.set` it; an unchanged value stores nothing.
+
+    Raises:
+      Exception: whatever serializing or storing raised, with nothing changed,
+        or whatever `LocalCell.set` raised (a Derived value), with the new
+        value already stored.
+    """
+    if unchanged(self.value, value):
+      return
+    self.values[self.key] = self.adapter.dump_json(value).decode()
+    super().set(value)
 
 
 @dataclass(eq=False)
@@ -276,12 +301,24 @@ class ReadOnlyView:
 
 
 def attempt_cells(
-  members: Mapping[str, Readable[Any, Any]], /, *, process: str
+  members: Mapping[str, Readable[Any, Any]],
+  /,
+  *,
+  process: str,
+  key: Key,
+  durable: DurableValues,
 ) -> dict[str, Cell[Any]]:
   """Fresh cells for a process's States and Derived values, by name.
 
-  States start at their defaults; Derived values are then computed from them,
-  through one read-only view of the cells.
+  States start at their defaults, durable ones at their stored values;
+  Derived values are then computed from them, through one read-only view of
+  the cells.
+
+  Args:
+    members: The States and Derived values.
+    process: The class name, for errors.
+    key: The task.
+    durable: Where durable States keep their values.
 
   Raises:
     Exception: whatever a Derived function raised, or `RuntimeError` for one
@@ -290,7 +327,15 @@ def attempt_cells(
   cells: dict[str, Cell[Any]] = {}
   view = ReadOnlyView(process, cells)
   for name, member in members.items():
-    if isinstance(member, State):
+    if isinstance(member, State) and member.durable:
+      state_key = (key.process, key.id, name)
+      cells[name] = DurableCell[Any](
+        stored(member, state_key, durable),
+        key=state_key,
+        values=durable,
+        adapter=adapter(member),
+      )
+    elif isinstance(member, State):
       cells[name] = LocalCell[Any](member.default)
     else:
       compute = partial(member.compute, view)

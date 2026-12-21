@@ -4,6 +4,7 @@ from typing_extensions import AsyncIterator, Callable
 from pathlib import Path
 import asyncio
 import shutil
+import sqlite3
 import tempfile
 
 import pytest
@@ -13,9 +14,10 @@ from httpx import ASGITransport, AsyncClient
 from tribulnation.engine.cli.command import engine_command
 from tribulnation.engine.manager import Manager, Store
 from tribulnation.engine.manager.api import manager_api
+from tribulnation.engine.runtime import Key
 from tribulnation.engine.workers import Coordinator
 
-from procs import Bridge, Near
+from procs import Bridge, Near, Tally
 
 pytestmark = pytest.mark.asyncio
 
@@ -27,6 +29,9 @@ async def api(tmp_path: Path) -> AsyncIterator[Fixture]:
   """A manager over a coordinator of two workers, and an HTTP client on its API."""
   directory = tempfile.mkdtemp(prefix='engine-', dir='/tmp')
   path = f'{directory}/c.sock'
+  config = f'{directory}/engine.toml'
+  with open(config, 'w') as f:
+    f.write(f'[daemon]\ndb = "{tmp_path}/engine.db"\n')
 
   def command(index: int, incarnation: int) -> list[str]:
     return [
@@ -41,13 +46,13 @@ async def api(tmp_path: Path) -> AsyncIterator[Fixture]:
       '--socket',
       '',
       '--config',
-      f'{directory}/none.toml',
+      config,
     ]
 
   coordinator = Coordinator(2, path, command, waiting_timeout=5, auto_stop_grace=0.2)
   try:
     async with Manager(coordinator, Store(tmp_path / 'engine.db')) as manager:
-      manager.register(Near, Bridge)
+      manager.register(Near, Bridge, Tally)
       transport = ASGITransport(app=manager_api(manager))
       async with AsyncClient(transport=transport, base_url='http://test') as client:
         yield manager, client
@@ -88,6 +93,30 @@ async def test_api_starts_tasks_on_workers_with_their_states(api: Fixture):
     'near/a': body['worker'],
     'source/a': body['worker'],
   }
+
+
+async def test_durable_states_are_stored_and_restored_by_workers(
+  api: Fixture, tmp_path: Path
+):
+  manager, client = api
+
+  def count() -> int | None:
+    attempt = manager.runtime.tasks[Key('tally', 't')].attempt
+    return (
+      None
+      if attempt is None or 'count' not in attempt.cells
+      else attempt.cells['count'].value
+    )
+
+  await client.post('/api/task/tally/t')
+  await until(lambda: count() == 3)
+  await client.post('/api/task/tally/t/restart')
+  await until(lambda: count() == 4)
+
+  with sqlite3.connect(tmp_path / 'engine.db') as db:
+    assert db.execute('SELECT task_id, name, value FROM task_state').fetchall() == [
+      ('t', 'count', '4')
+    ]
 
 
 async def test_api_maps_placement_conflicts_to_409(api: Fixture):

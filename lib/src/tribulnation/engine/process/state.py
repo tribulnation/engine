@@ -80,16 +80,21 @@ class State(Generic[T, OwnerT]):
   Accessed on the class (`Hedger.connected`), it's typed by that class, so
   `Handle[P].get` only accepts States of `P`. Accessed on an instance, it's the
   owner's `StateCell`. The value resets to `default` at the start of every
-  attempt.
+  attempt, unless the State is durable.
 
   Args:
-    default: The value at the start of every attempt.
+    default: The value at the start of every attempt, or of the task's first
+      one if durable.
     ui: Show the value live in the dashboard; `False` hides it, e.g. for large or
       noisy values.
+    durable: Keep the value across attempts and engine restarts, until the task
+      is deleted (docs: concepts/processes.md#durable-states). Needs the type,
+      `State[T](...)`, which must be JSON-serializable.
   """
 
   default: T
   ui: bool = field(default=True, kw_only=True)
+  durable: bool = field(default=False, kw_only=True)
   owner: 'type[Process[Any]]' = field(init=False, repr=False)
   name: str = field(init=False, repr=False)
 

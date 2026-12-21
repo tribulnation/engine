@@ -132,15 +132,18 @@ async def _serve_manager(
   socket: str | None,
 ):
   """Connect to the gateway, run the manager, then close the gateway client."""
+  from tribulnation.engine.manager.task_state import TaskStates
   from tribulnation.engine.runtime import Runtime
 
   gateway_url = f'unix://{socket or cfg.daemon.socket}'
   sdk = await connect_gateway(gateway_url)
-  runtime = Runtime(sdk)
+  durable = TaskStates(cfg.daemon.db)
+  runtime = Runtime(sdk, durable=durable)
   try:
     await _serve(runtime, cfg, host=host, port=port)
   finally:
     await sdk.__aexit__(None, None, None)
+    durable.close()
     exit_if_stuck(runtime)
 
 

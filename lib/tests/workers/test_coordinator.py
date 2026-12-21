@@ -27,6 +27,9 @@ async def engine() -> AsyncIterator[Coordinator]:
   """A coordinator of two workers without a gateway, with short timeouts."""
   directory = tempfile.mkdtemp(prefix='engine-', dir='/tmp')
   path = f'{directory}/c.sock'
+  config = f'{directory}/engine.toml'
+  with open(config, 'w') as f:
+    f.write(f'[daemon]\ndb = "{directory}/engine.db"\n')
 
   def command(index: int, incarnation: int) -> list[str]:
     return [
@@ -41,7 +44,7 @@ async def engine() -> AsyncIterator[Coordinator]:
       '--socket',
       '',
       '--config',
-      f'{directory}/none.toml',
+      config,
     ]
 
   try:
@@ -330,6 +333,9 @@ async def test_ui_stream_events_reach_the_coordinator_in_order(engine: Coordinat
 async def test_shutdown_stops_every_task_then_the_workers():
   directory = tempfile.mkdtemp(prefix='engine-', dir='/tmp')
   path = f'{directory}/c.sock'
+  config = f'{directory}/engine.toml'
+  with open(config, 'w') as f:
+    f.write(f'[daemon]\ndb = "{directory}/engine.db"\n')
 
   def command(index: int, incarnation: int) -> list[str]:
     return [
@@ -344,7 +350,7 @@ async def test_shutdown_stops_every_task_then_the_workers():
       '--socket',
       '',
       '--config',
-      f'{directory}/none.toml',
+      config,
     ]
 
   entries: list[LogEntry] = []

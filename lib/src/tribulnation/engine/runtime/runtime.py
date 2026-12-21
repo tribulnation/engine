@@ -25,6 +25,7 @@ from tribulnation.engine.process import (
 
 from .binding import LocalBinding
 from .cells import attempt_cells
+from .durable import DurableValues
 from .streams import LocalPublisher
 from .control import Action, LocalTasks, coerce_params
 from .events import Events, Tap
@@ -63,6 +64,10 @@ class Runtime:
   log_level: int = logging.INFO
   """Level of the loggers the runtime owns: every process's `self.log`, and
   `tribulnation.engine`. Root and other loggers keep the app's configuration."""
+  durable: DurableValues = field(default_factory=dict)
+  """Where durable States keep their values (docs: concepts/processes.md#durable-states):
+  the engine database in the manager and workers, memory otherwise, e.g. in
+  the simulator."""
   processes: dict[str, type[Process[Any]]] = field(default_factory=dict)
   tasks: dict[Key, Task] = field(default_factory=dict)
   events: Events = field(default_factory=Events)
@@ -330,7 +335,7 @@ class Runtime:
     return task
 
   def new_attempt(self, task: Task, *, recovering: bool) -> Attempt:
-    """A fresh attempt with default States and a new instance; becomes current.
+    """A fresh attempt with default (or stored durable) States and a new instance; becomes current.
 
     Derived values are computed from the defaults; if one raises, the
     supervisor fails the task.
@@ -344,7 +349,12 @@ class Runtime:
     task.stopped_at = None
     enter_attempt(attempt)
     members = task.process.members
-    attempt.cells = attempt_cells(members.states, process=task.process.__name__)
+    attempt.cells = attempt_cells(
+      members.states,
+      process=task.process.__name__,
+      key=task.key,
+      durable=self.durable,
+    )
     for name, cell in attempt.cells.items():
       cell.listeners.append(partial(self.updated, attempt, name))
       self.events.state(attempt, name)

@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import batched
 from pathlib import Path
 
 import aiosqlite
@@ -26,6 +27,9 @@ JOURNAL_SIZE_LIMIT = 128 * 1024 * 1024
 Above the steady-state WAL (`WAL_AUTOCHECKPOINT` pages plus the commit that
 crosses it), so a normal cycle reuses the file; a WAL that grew past it while a
 reader held old pages shrinks again instead of keeping its high-water mark."""
+
+LOG_ROWS_PER_INSERT = 100
+"""Log rows in one `INSERT` statement: 800 parameters, within the 999 of SQLite before 3.32."""
 
 
 async def tune(db: aiosqlite.Connection):
@@ -85,8 +89,14 @@ class Store:
     return self.db
 
   async def open(self):
-    """Connect, migrate the schema, and close out what a previous engine left active."""
-    self.db = await aiosqlite.connect(self.path)
+    """Connect, migrate the schema, and close out what a previous engine left active.
+
+    The connection is in autocommit mode: each statement commits on its own,
+    so no write lock is held across an `await`. A durable State `set()` in this
+    process blocks the loop until its row is written, so it must never wait for
+    a transaction only this loop could finish (docs: concepts/processes.md#durable-states).
+    """
+    self.db = await aiosqlite.connect(self.path, isolation_level=None)
     self.db.row_factory = aiosqlite.Row
     await tune(self.db)
     await migrate(self.db)
@@ -99,7 +109,6 @@ class Store:
     await self.db.execute(
       'UPDATE task_attempts SET ended_at=? WHERE ended_at IS NULL', (stamp,)
     )
-    await self.db.commit()
 
   async def close(self):
     """Close the connection."""
@@ -148,7 +157,6 @@ class Store:
         to_text(info.stopped_at),
       ),
     )
-    await self.conn.commit()
 
   async def get_task(self, process: str, id: str) -> TaskHistory | None:
     """A stored task, with its log count."""
@@ -186,11 +194,17 @@ class Store:
     return {(row['process'], row['task_id']): row['start'] for row in rows}
 
   async def delete_task(self, process: str, id: str):
-    """Remove a task with its logs and attempts."""
+    """Remove a task with its durable State values, logs and attempts.
+
+    The task row goes last, so a purge cut short can run again.
+    """
+    await self.conn.execute(
+      'DELETE FROM task_state WHERE process=? AND task_id=?', (process, id)
+    )
+    await self.clear_history(process, id)
     await self.conn.execute(
       'DELETE FROM tasks WHERE process=? AND task_id=?', (process, id)
     )
-    await self.clear_history(process, id)
 
   # Attempts
 
@@ -218,7 +232,6 @@ class Store:
         record.traceback,
       ),
     )
-    await self.conn.commit()
 
   async def get_attempts(self, process: str, id: str) -> list[AttemptData]:
     """Every attempt of every start of a task, newest first, with its log count."""
@@ -257,21 +270,18 @@ class Store:
     await self.conn.execute(
       'DELETE FROM task_attempts WHERE process=? AND task_id=?', (process, id)
     )
-    await self.conn.commit()
 
   # Logs
 
   async def insert_logs(self, records: list[LogRecord]):
-    """Append log entries, in order."""
-    if not records:
-      return
-    await self.conn.executemany(
-      """INSERT INTO task_logs
-           (process, task_id, start, attempt, ts, level, logger, msg)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-      [log_row(record) for record in records],
-    )
-    await self.conn.commit()
+    """Append log entries, in order, `LOG_ROWS_PER_INSERT` per statement."""
+    for chunk in batched(records, LOG_ROWS_PER_INSERT):
+      await self.conn.execute(
+        f"""INSERT INTO task_logs
+              (process, task_id, start, attempt, ts, level, logger, msg)
+            VALUES {', '.join(['(?, ?, ?, ?, ?, ?, ?, ?)'] * len(chunk))}""",
+        [value for record in chunk for value in log_row(record)],
+      )
 
   async def get_logs(
     self,
@@ -364,7 +374,6 @@ class Store:
         """,
         (*key, *key, cap),
       )
-    await self.conn.commit()
 
 
 def log_row(record: LogRecord) -> tuple[Any, ...]:

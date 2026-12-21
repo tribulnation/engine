@@ -22,7 +22,7 @@ The manager serves JSON under `/api` on its port (`http://localhost:3121` by def
 | Health | `GET /api/health` | `{status, processes, tasks, reapply}`; `reapply` is `off`, `running`, `done`, `stopped` or `failed` ([re-apply on start](../concepts/stacks.md#engine-restarts)) |
 | Processes | `GET`, `POST /api/processes` | Registered processes with schema, members and graph `declaration`; load one with `{"target": "module:Class"}` |
 | Tasks | `GET /api/tasks`, `/api/tasks/history` | Active tasks; stored tasks |
-| | `GET`, `POST`, `DELETE T` | Get; start with `{"params": {...}}`; stop (`?purge=true` also deletes history) |
+| | `GET`, `POST`, `DELETE T` | Get; start with `{"params": {...}}`; stop (`?purge=true` also deletes history and durable State values) |
 | | `POST T/restart` | Restart with new params, or the current ones |
 | | `GET T/audit` | Direct starts, restarts and stops of the task: who, when, with what |
 | Logs | `GET`, `DELETE T/logs`; `GET T/attempts` | Log rows, paged; clear logs; every attempt |

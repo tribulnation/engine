@@ -77,7 +77,7 @@ def cell(attempt: int, name: str, value: Any) -> tuple[Any, ...]:
 @pytest_asyncio.fixture
 async def scripted() -> AsyncIterator[Scripted]:
   """Worker 1, running no task yet."""
-  worker = Worker(None, 1, 1)
+  worker = Worker(None, 1, 1, {})
   async with WorkerRuntime(
     cast(Any, None), waiting_timeout=1, link=worker.link
   ) as runtime:

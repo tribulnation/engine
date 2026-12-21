@@ -7,9 +7,10 @@ attempts per task only; version 2 adds the start number, so `(process, task_id,
 start, attempt)` identifies an attempt across explicit starts. Version 3 adds
 stacks and their audit log; older databases only gain the new tables.
 
-Tables added since (`task_audit`) need no new version: every start creates the
-missing ones, and an older engine opening the database ignores them. Nor do
-dropped indexes (`idx_task_logs_attempt`): an older engine creates them again.
+Tables added since (`task_audit`, `task_state`) need no new version: every
+start creates the missing ones, and an older engine opening the database
+ignores them. Nor do dropped indexes (`idx_task_logs_attempt`): an older engine
+creates them again.
 """
 
 from collections.abc import Mapping
@@ -102,6 +103,15 @@ CREATE TABLE IF NOT EXISTS task_audit (
 
 CREATE INDEX IF NOT EXISTS idx_task_audit_task
     ON task_audit (process, task_id, id);
+
+CREATE TABLE IF NOT EXISTS task_state (
+    process    TEXT NOT NULL,
+    task_id    TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (process, task_id, name)
+);
 """
 
 TABLES = {

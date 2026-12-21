@@ -92,7 +92,19 @@ Setting a State to an equal `bool`, number, `str`, `bytes`, `Decimal` or `None` 
 
 Members are collected along the MRO, base classes first. A subclass replaces a member by redeclaring it as a member, for example another `@Process.loop`; setting it to `None` removes it. A plain method of the same name does not replace it: the inherited member keeps running with its original body.
 
-The class statement checks the declarations and raises on the first mistake, naming the member: a requirement's `calls`, `reads` and `when` must name members of the target with the right kind, loops and handlers must be `async def` with the right signature, and a class with loops or handlers must not override `run()`. `tn engine check` finds more, without running anything: see [Checking a configuration](../reference/cli.md#checking-a-configuration).
+The class statement checks the declarations and raises on the first mistake, naming the member: a requirement's `calls`, `reads` and `when` must name members of the target with the right kind, loops and handlers must be `async def` with the right signature, a class with loops or handlers must not override `run()`, and a durable State must declare its type, `State[T](...)`. `tn engine check` finds more, without running anything: see [Checking a configuration](../reference/cli.md#checking-a-configuration).
+
+### Durable States
+
+A State starts every attempt at its default. Declared with `durable=True`, it keeps its value instead:
+
+```python
+spent = State[Decimal](Decimal(0), durable=True)
+```
+
+Under `tn engine run`, each change is written to `engine.db` before `set()` returns, and every later attempt starts from the stored value: after an error, an engine restart, or a re-apply with new params. A stored value that no longer validates against the type, say after the type changed, is dropped with a warning in the task log, and the State starts at its default. To reset a durable State, stop the task with purge (`DELETE /api/task/{process}/{id}?purge=true`, [HTTP API](../reference/http-api.md#routes)), which deletes its stored values with its history, and start it again. The type must be JSON-serializable.
+
+A write survives a crash of the engine, but an OS crash or power loss right after it can lose it: the engine doesn't sync to disk on every `set()`. In the simulator durable States live in memory, for one run, and a purge doesn't reset them.
 
 ## Loops and handlers
 

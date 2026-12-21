@@ -35,7 +35,7 @@ def test_workers_run_and_stop_on_the_configured_loop(loop: EventLoop):
   path = f'{directory}/c.sock'
   config = f'{directory}/engine.toml'
   with open(config, 'w') as f:
-    f.write(f'[daemon]\nloop = "{loop}"\n')
+    f.write(f'[daemon]\nloop = "{loop}"\ndb = "{directory}/engine.db"\n')
 
   def command(index: int, incarnation: int) -> list[str]:
     return [
