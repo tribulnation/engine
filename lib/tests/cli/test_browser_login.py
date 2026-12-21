@@ -7,7 +7,7 @@ import importlib
 import pydantic
 import pytest
 
-from tribulnation.engine.config import EngineConfig, default_session_file
+from tribulnation.engine.config import EngineConfig
 from tribulnation.sdk.gateway import server
 
 # The module, not the `gateway` command the `cli` package re-exports under its name.
@@ -55,24 +55,19 @@ def test_malformed_accounts_fail_validation(tmp_path: Path):
 ACCOUNT = """[accounts.example]
 venue = "evedex"
 login = "browser"
+session_file = "session.json"
 delegate_private_key = "fixture-reference"
 owner_address = "0x0000000000000000000000000000000000000001"
 api_key = "TEST_API_KEY"
 """
 
 
-def test_default_session_file_is_in_the_user_state_dir(
-  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-  """Without session_file the session lives in the state dir, not next to engine.toml."""
-  monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
-  config = tmp_path / 'repo' / 'engine.toml'
-  config.parent.mkdir()
-  config.write_text(ACCOUNT)
-  cfg = EngineConfig.load(config)
-  path = Path(cfg.accounts['example'].session_file)
-  assert path == tmp_path / 'state/tribulnation/engine/example-session.json'
-  assert not path.is_relative_to(config.parent)
+def test_browser_login_requires_session_file(tmp_path: Path):
+  """A browser-login account without session_file stops the load: there is no default."""
+  config = tmp_path / 'engine.toml'
+  config.write_text(ACCOUNT.replace('session_file = "session.json"\n', ''))
+  with pytest.raises(ValueError, match='session_file'):
+    EngineConfig.load(config)
 
 
 def test_documented_session_file_expands_home(
@@ -84,31 +79,13 @@ def test_documented_session_file_expands_home(
   config.parent.mkdir()
   config.write_text(
     ACCOUNT.replace(
-      'login = "browser"\n',
-      'login = "browser"\n'
+      'session_file = "session.json"\n',
       'session_file = "~/.local/state/tribulnation/engine/evedex-session.json"\n',
     )
   )
   cfg = EngineConfig.load(config)
   path = Path(cfg.accounts['example'].session_file)
   assert path == tmp_path / '.local/state/tribulnation/engine/evedex-session.json'
-
-
-def test_default_session_file_without_xdg_state_home(
-  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-  """A missing or relative XDG_STATE_HOME falls back to ~/.local/state."""
-  monkeypatch.setenv('XDG_STATE_HOME', 'relative')
-  monkeypatch.setenv('HOME', str(tmp_path))
-  expected = tmp_path / '.local/state/tribulnation/engine/main-session.json'
-  assert default_session_file('main') == expected
-
-
-def test_default_session_file_refuses_unsafe_ids():
-  """An id that is not a plain file name needs an explicit session_file."""
-  for id in ('../x', 'a/b', '.hidden', ''):
-    with pytest.raises(ValueError, match='session_file'):
-      default_session_file(id)
 
 
 def test_browser_listener_rules_run_at_load(tmp_path: Path):

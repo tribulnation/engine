@@ -112,11 +112,8 @@ that holds `engine.toml`, as in the example; a relative path is relative to
 `engine.toml`, and `~` is expanded. It must be private and on persistent storage. Two
 engines on one host whose accounts share an id need their own `session_file`.
 
-If `session_file` is left out, `tn engine start` uses
-`$XDG_STATE_HOME/tribulnation/engine/<account>-session.json` (or `~/.local/state/...`
-when `XDG_STATE_HOME` is not set). Only the engine applies that default: other tools
-that read the same `engine.toml`, such as `tn strats report`, need `session_file` set
-explicitly, so keep it in the file.
+`session_file` is required with `login = "browser"`: the engine, and any other tool
+that reads the same `engine.toml` (such as `tn strats report`), refuses the account without it.
 
 `[auth.browser]` is checked by the SDK's rules when the config loads, so `tn engine
 start` stops on a bad port or on a non-loopback `host` without an HTTPS `public_url`.

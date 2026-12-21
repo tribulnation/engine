@@ -261,27 +261,6 @@ class AuthConfig(ConfigModel):
   """Shared [auth.browser] settings passed to the SDK gateway."""
 
 
-def default_session_file(account_id: str, /) -> Path:
-  """Where a browser-login account keeps its session when `session_file` is not set:
-  the user's state directory (`$XDG_STATE_HOME`, else `~/.local/state`), outside any
-  repository that holds `engine.toml`.
-
-  Raises:
-    ValueError: the account id is not usable as a file name.
-  """
-  if (
-    not account_id
-    or account_id.startswith('.')
-    or not all(c.isascii() and (c.isalnum() or c in '-_.') for c in account_id)
-  ):
-    raise ValueError(
-      f'Account {account_id!r}: set session_file, the id is not a safe file name'
-    )
-  state = os.environ.get('XDG_STATE_HOME', '')
-  root = Path(state) if os.path.isabs(state) else Path.home() / '.local' / 'state'
-  return root / 'tribulnation' / 'engine' / f'{account_id}-session.json'
-
-
 class EngineConfig(ConfigModel):
   """Full engine configuration.
 
@@ -339,11 +318,6 @@ class EngineConfig(ConfigModel):
     with open(p, 'rb') as f:
       data = tomllib.load(f)
 
-    accounts = data.get('accounts')
-    if isinstance(accounts, dict):  # anything else fails validation below
-      for id, acc in accounts.items():
-        if isinstance(acc, dict) and acc.get('login') == 'browser':
-          acc.setdefault('session_file', str(default_session_file(id)))
     cfg = cls.model_validate(data)
     cfg.accounts = configured_accounts(cfg.accounts, p.parent)
     cfg.auth.browser.resolved()
