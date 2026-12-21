@@ -104,13 +104,11 @@ def test_the_method_table_matches_the_sdk_market():
     'set_leverage',
   }
   assert metrics_sdk.WRITES == writes
-  # SDK 4.7 added `cancel_all_after`; the SDK floor job runs an older SDK without it.
-  present = writes if 'cancel_all_after' in methods else writes - {'cancel_all_after'}
-  assert present <= {n for n, fn in methods.items() if inspect.iscoroutinefunction(fn)}
+  assert writes <= {n for n, fn in methods.items() if inspect.iscoroutinefunction(fn)}
   looks_like_write = {
     n for n in methods if n.startswith(('place_', 'replace_', 'cancel_', 'set_'))
   }
-  assert looks_like_write == present
+  assert looks_like_write == writes
   assert set(metrics_sdk.COUNTED) == writes - {
     'cancel_open_orders',
     'cancel_all_after',
