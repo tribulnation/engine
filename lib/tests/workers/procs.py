@@ -7,6 +7,7 @@ from tribulnation.engine import (
   BaseParams,
   Handle,
   Process,
+  RestartPolicy,
   State,
   StopReason,
   Stream,
@@ -191,4 +192,17 @@ class Announcer(Process[BaseParams]):
       self.fills.publish(n)
       self.book.publish(n)
     self.fills.publish(lambda: None)
+    await asyncio.Event().wait()
+
+
+class Tally(Process[BaseParams]):
+  """Counts its attempts in a durable State, failing until the count reaches 3."""
+
+  restart = RestartPolicy(on='error', delay=0.01)
+  count = State[int](0, durable=True)
+
+  async def run(self):
+    self.count.set(self.count() + 1)
+    if self.count() < 3:
+      raise RuntimeError('again')
     await asyncio.Event().wait()

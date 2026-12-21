@@ -9,10 +9,14 @@ from typing_extensions import (
   TypeAlias,
   TypeVar,
   cast,
+  get_args,
   overload,
 )
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cache
+
+import pydantic
 
 if TYPE_CHECKING:
   from .process import Process
@@ -80,22 +84,50 @@ class State(Generic[T, OwnerT]):
   Accessed on the class (`Hedger.connected`), it's typed by that class, so
   `Handle[P].get` only accepts States of `P`. Accessed on an instance, it's the
   owner's `StateCell`. The value resets to `default` at the start of every
-  attempt.
+  attempt, unless the State is durable.
 
   Args:
-    default: The value at the start of every attempt.
+    default: The value at the start of every attempt, or of the task's first
+      one if durable.
     ui: Show the value live in the dashboard; `False` hides it, e.g. for large or
       noisy values.
+    durable: Keep the value across attempts and engine restarts, until the task
+      is deleted (docs: concepts/processes.md#durable-states). Needs the type,
+      `State[T](...)`, which must be JSON-serializable.
   """
 
   default: T
   ui: bool = field(default=True, kw_only=True)
+  durable: bool = field(default=False, kw_only=True)
   owner: 'type[Process[Any]]' = field(init=False, repr=False)
   name: str = field(init=False, repr=False)
 
   def __set_name__(self, owner: 'type[Process[Any]]', name: str):
     self.owner = owner
     self.name = name
+
+  @cache
+  def json_adapter(self) -> pydantic.TypeAdapter[T]:
+    """JSON codec and validator of the declared type `T`, `State[T](...)`, for durable States.
+
+    Raises:
+      TypeError: naming the State, if `T` is missing, has type variables or isn't
+        JSON-serializable.
+    """
+    args = get_args(getattr(self, '__orig_class__', None))
+    if (
+      args
+      and not isinstance(args[0], TypeVar)
+      and not getattr(args[0], '__parameters__', ())
+    ):
+      try:
+        return pydantic.TypeAdapter[T](args[0])
+      except pydantic.PydanticSchemaGenerationError:
+        pass
+    raise TypeError(
+      f'durable State {self.owner.__name__}.{self.name} needs its type: '
+      'State[T](default, durable=True), with T JSON-serializable and without type variables'
+    )
 
   @overload
   def __get__(

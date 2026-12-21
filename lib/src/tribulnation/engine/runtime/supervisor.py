@@ -5,7 +5,7 @@ import asyncio
 import logging
 import traceback
 
-from tribulnation.engine.process import ControlError, StopReason
+from tribulnation.engine.process import ControlError, Status, StopReason
 from tribulnation.engine.process.loops import may_shut_down
 
 from .stopping import cancel_run
@@ -30,34 +30,36 @@ async def supervise(runtime: 'Runtime', task: Task):
   recovering = False
   try:
     while True:
+      await runtime.durable.flush()  # a restart restores this task's last writes
       attempt = runtime.new_attempt(task, recovering=recovering)
       reason, error, overrun, abandoned = await run_attempt(runtime, attempt)
       task.stop_reason = reason
       record_error(task, error)
       if abandoned:
         # Never restart or recover while the abandoned run may still be running.
-        return runtime.finish(task, 'error')
+        return await finish(runtime, task, 'error')
       if task.stop_requested is not None or overrun:
-        return runtime.finish(task, 'stopped')
+        return await finish(runtime, task, 'stopped')
       if reason == 'dependency':
         recovering = True
         continue
       recovering = False
       policy = task.process.restart
       if policy.on == 'never' or (policy.on == 'error' and error is None):
-        return runtime.finish(task, 'stopped' if error is None else 'error')
+        return await finish(runtime, task, 'stopped' if error is None else 'error')
       if ran_for(attempt) >= policy.reset_after:
         task.consecutive = 0
       # Checked before the delay: waiting can only expire past restarts.
       if exhausted(task):
         logger.error('restart budget exhausted')
-        return runtime.finish(task, 'error')
+        return await finish(runtime, task, 'error')
       runtime.set_status(task, 'starting')
       task.consecutive += 1
       if not await pause(task, policy.delay_before(task.consecutive)):
-        return runtime.finish(task, 'stopped')
+        return await finish(runtime, task, 'stopped')
       task.restarts.append(asyncio.get_running_loop().time())
   except asyncio.CancelledError:
+    # No flush: the process's `TaskStates.close()` applies the queued writes.
     abandon(runtime, task)
     runtime.finish(task, 'stopped')
     raise
@@ -66,7 +68,17 @@ async def supervise(runtime: 'Runtime', task: Task):
     logger.exception('supervisor failed')
     abandon(runtime, task)
     record_error(task, error)
-    runtime.finish(task, 'error')
+    try:
+      await runtime.durable.flush()
+    finally:  # even if cancelled meanwhile
+      runtime.finish(task, 'error')
+
+
+async def finish(runtime: 'Runtime', task: Task, status: Status, /):
+  """`runtime.finish`, once the task's durable writes are stored: a purge or a
+  start elsewhere then sees every one."""
+  await runtime.durable.flush()
+  runtime.finish(task, status)
 
 
 def ran_for(attempt: Attempt, /) -> float:

@@ -5,7 +5,7 @@ import asyncio
 
 from tribulnation.sdk.market import Market
 
-from tribulnation.engine import BaseParams, Process, State, StopReason
+from tribulnation.engine import BaseParams, Process, RestartPolicy, State, StopReason
 
 
 class QuoterParams(BaseParams):
@@ -69,3 +69,16 @@ class Quoter(Process[QuoterParams]):
     """Withdraw the quotes."""
     if self.market is not None:
       await self.market.cancel_open_orders()
+
+
+class Tally(Process[BaseParams]):
+  """Counts its attempts in a durable State, failing until the count reaches 3."""
+
+  restart = RestartPolicy(on='error', delay=0.01)
+  attempts = State[int](0, durable=True)
+
+  async def run(self):
+    self.attempts.set(self.attempts() + 1)
+    if self.attempts() < 3:
+      raise RuntimeError('again')
+    await asyncio.Event().wait()

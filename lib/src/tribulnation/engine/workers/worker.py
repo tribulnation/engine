@@ -54,6 +54,7 @@ from tribulnation.engine.runtime import (
   Runtime,
   Task,
 )
+from tribulnation.engine.runtime.durable import DurableStates
 from tribulnation.engine.runtime.stopping import stop_task
 from tribulnation.engine.runtime.task import now
 
@@ -177,11 +178,13 @@ class Worker:
     sdk: Venue access for the tasks: a gateway client.
     index: This worker's index.
     incarnation: Which launch of this worker this is.
+    durable: Where its tasks' durable States keep their values: the engine database.
   """
 
   sdk: Any
   index: int
   incarnation: int
+  durable: DurableStates
   runtime: WorkerRuntime | None = None
   link: Connection = field(init=False)
   exiting: asyncio.Event = field(default_factory=asyncio.Event)
@@ -205,6 +208,7 @@ class Worker:
       self.sdk,
       waiting_timeout=welcome['waiting_timeout'],
       log_level=welcome['log_level'],
+      durable=self.durable,
       link=self.link,
     )
     for key, info, worker in welcome['directory']:

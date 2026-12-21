@@ -84,6 +84,7 @@ async def _run_worker(
   Tasks stop before the gateway client closes (docs: concepts/workers.md#the-gateway).
   """
   from tribulnation.engine.diagnostics import instrumented
+  from tribulnation.engine.manager.task_state import TaskStates
   from tribulnation.engine.metrics.builtin import METRICS_DROPPED
   from tribulnation.engine.metrics.registry import registry
   from tribulnation.engine.workers import Worker
@@ -96,11 +97,13 @@ async def _run_worker(
     interval=diagnostics.interval, lag_interval=diagnostics.lag_interval
   ):
     sdk = await connect_gateway(f'unix://{gateway}') if gateway else None
-    worker = Worker(sdk, index, incarnation)
+    durable = TaskStates(cfg.daemon.db)
+    worker = Worker(sdk, index, incarnation, durable)
     try:
       async with tuned_gc(cfg, before_tasks=True):
         await worker.run(coordinator)
     finally:
+      durable.close()  # first: a failing gateway exit mustn't skip it
       if sdk is not None:
         await sdk.__aexit__(None, None, None)
       if worker.runtime is not None:

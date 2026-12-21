@@ -1,6 +1,6 @@
 """`StateCell.update`: set only a value that differs, and say whether it did."""
 
-from typing_extensions import Any, cast
+from typing_extensions import Any, Generic, TypeVar, cast
 from dataclasses import dataclass
 from decimal import Decimal
 import asyncio
@@ -8,7 +8,7 @@ import asyncio
 import pytest
 
 from tribulnation.engine.process import BaseParams, Process, State
-from tribulnation.engine.runtime import Runtime
+from tribulnation.engine.runtime import Key, Runtime
 from tribulnation.engine.runtime.cells import LocalCell, attempt_cells
 
 
@@ -63,7 +63,12 @@ def test_update_recomputes_derived_values_like_set():
     def twice(self) -> int:
       return self.x() * 2
 
-  cells = attempt_cells({'x': Doubled.x, 'twice': Doubled.twice}, process='doubled')
+  cells = attempt_cells(
+    {'x': Doubled.x, 'twice': Doubled.twice},
+    process='doubled',
+    key=Key('doubled', 'a'),
+    durable={},
+  )
   x = cells['x']
   assert isinstance(x, LocalCell)
   assert x.update(1) is False
@@ -107,3 +112,45 @@ async def test_update_through_the_owner_view():
       while len(results) < 3:
         await asyncio.sleep(0.005)
   assert results == [True, False, True]
+
+
+def test_a_durable_state_needs_its_type():
+  with pytest.raises(TypeError, match=r'durable State Untyped\.count needs its type'):
+
+    class Untyped(Process[BaseParams]):
+      """Declares a durable State without its type."""
+
+      count = State(0, durable=True)
+
+
+T = TypeVar('T')
+
+
+def test_a_durable_state_of_a_type_variable_is_rejected():
+  with pytest.raises(TypeError, match=r'durable State Base\.last needs its type'):
+
+    class Base(Process[BaseParams], Generic[T]):
+      """A generic base class: its durable State's type isn't known."""
+
+      last = State[T](cast(T, None), durable=True)
+
+
+def test_a_durable_state_of_a_generic_type_is_rejected():
+  with pytest.raises(TypeError, match=r'durable State Base\.history needs its type'):
+
+    class Base(Process[BaseParams], Generic[T]):
+      """A generic base class: its durable State's item type isn't known."""
+
+      history = State[list[T]]([], durable=True)
+
+
+def test_a_durable_state_of_a_type_pydantic_cant_serialize_is_rejected():
+  class Opaque:
+    """No pydantic schema."""
+
+  with pytest.raises(TypeError, match=r'durable State Holder\.value needs its type'):
+
+    class Holder(Process[BaseParams]):
+      """Declares a durable State of a type pydantic can't serialize."""
+
+      value = State[Opaque](Opaque(), durable=True)

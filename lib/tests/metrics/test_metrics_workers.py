@@ -14,6 +14,9 @@ from tribulnation.engine.workers import Coordinator
 async def test_worker_frames_reach_the_coordinator():
   directory = tempfile.mkdtemp(prefix='engine-', dir='/tmp')
   path = f'{directory}/c.sock'
+  config = f'{directory}/engine.toml'
+  with open(config, 'w') as f:
+    f.write(f'[daemon]\ndb = "{directory}/engine.db"\n')
 
   def command(index: int, incarnation: int) -> list[str]:
     return [
@@ -28,7 +31,7 @@ async def test_worker_frames_reach_the_coordinator():
       '--socket',
       '',
       '--config',
-      f'{directory}/none.toml',
+      config,
     ]
 
   frames: list[tuple[str, float, list]] = []

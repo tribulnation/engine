@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from tribulnation.engine.runtime import Runtime
+from tribulnation.engine.runtime import Key, Runtime
 from tribulnation.engine.sim import SimMarkets
 from tribulnation.engine.sim.checks import (
   no_resting_orders,
@@ -136,3 +136,17 @@ async def test_cli_serves_the_manager_on_the_sim(path: Path):
   await serve_sim(path, host='127.0.0.1', port=0, duration=2.0)
   assert (path.parent / 'engine.sim.db').exists()
   assert not (path.parent / 'engine.db').exists()
+
+
+async def test_durable_states_stay_in_memory(path: Path):
+  """A durable State survives attempt restarts within one run, kept in the runtime's memory."""
+
+  def tally(data: dict[str, Any]) -> dict[str, Any]:
+    data['engine']['processes'].append('sim_procs:Tally')
+    data['tasks'].append({'process': 'tally', 'id': 't'})
+    return data
+
+  async with simulate(path, tally) as run:
+    await run.until(lambda: run.state('tally', 't', 'attempts') == 3)
+    assert run.runtime.tasks[Key('tally', 't')].attempts == 3
+    assert run.runtime.durable == {('tally', 't', 'attempts'): '3'}

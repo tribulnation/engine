@@ -83,12 +83,10 @@ class StackStore:
         to_text(now),
       ),
     )
-    await self.store.conn.commit()
 
   async def delete(self, name: str):
     """Remove a stack; its audit log stays."""
     await self.store.conn.execute('DELETE FROM stacks WHERE name=?', (name,))
-    await self.store.conn.commit()
 
   async def record(self, entry: AuditEntry):
     """Append an audit entry."""
@@ -102,7 +100,6 @@ class StackStore:
         audit_adapter.dump_json(entry).decode(),
       ),
     )
-    await self.store.conn.commit()
 
   async def audit(self, name: str, *, limit: int = 50) -> list[AuditEntry]:
     """A stack's newest audit entries, newest first."""

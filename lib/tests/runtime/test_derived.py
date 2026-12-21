@@ -14,7 +14,7 @@ from tribulnation.engine.process import (
   Stale,
   State,
 )
-from tribulnation.engine.runtime import Runtime, StateUpdate
+from tribulnation.engine.runtime import Key, Runtime, StateUpdate
 from tribulnation.engine.runtime.cells import Cell, LocalCell, attempt_cells, unchanged
 
 from conftest import Until
@@ -78,7 +78,9 @@ class Borrower(Process[BaseParams]):
 
 def cells_of(process: type[Process[BaseParams]]) -> dict[str, Cell[object]]:
   """Fresh attempt cells of `process`."""
-  return attempt_cells(process.members.states, process=process.__name__)
+  return attempt_cells(
+    process.members.states, process=process.__name__, key=Key('p', 'a'), durable={}
+  )
 
 
 def state(cells: dict[str, Cell[object]], name: str) -> LocalCell[object]:
@@ -329,7 +331,7 @@ class Nosy(Process[BaseParams]):
 )
 def test_the_view_exposes_only_states_read_only(name: str, message: str):
   members = {n: Nosy.members.states[n] for n in ('count', name)}
-  cells = attempt_cells(members, process='Nosy')
+  cells = attempt_cells(members, process='Nosy', key=Key('nosy', 'a'), durable={})
   with pytest.raises(AttributeError, match=message):
     state(cells, 'count').set(1)
 

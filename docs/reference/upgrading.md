@@ -13,6 +13,14 @@
 
 What changes when you move an engine project or database from an older release.
 
+## From 0.15.1
+
+Upgrading to the next release needs nothing from you. On its first start the engine adds a `task_state` table to `engine.db`; rolling back is safe, since an older engine ignores it.
+
+New:
+
+1. **Durable States:** `State[T](default, durable=True)` keeps its value across attempts and engine restarts, in `engine.db`, until the task is purged ([Processes](../concepts/processes.md#durable-states)).
+
 ## From 0.15.0
 
 Upgrading to 0.15.1 needs no database change.

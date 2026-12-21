@@ -41,6 +41,9 @@ class Manager:
       await manager.start('dydx-maker', 'solana', {'maker': 'dydx:perp:SOL-USD'})
       await manager.serve('127.0.0.1', 3121)
     ```
+
+    `Runtime(sdk)` keeps durable States in memory; `tn engine run` passes
+    `durable=TaskStates(db)` to store them in the database.
   """
 
   runtime: 'Runtime | Coordinator'

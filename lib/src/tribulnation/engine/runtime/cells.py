@@ -8,10 +8,13 @@ from decimal import Decimal
 from functools import partial
 import time
 
+import pydantic
+
 from tribulnation.engine.process import Readable, State
 
+from .durable import DurableStates, StateKey, restore
 from .streams import LocalInbox
-from .task import now
+from .task import Key, now
 
 T = TypeVar('T')
 
@@ -137,6 +140,37 @@ class LocalCell(Cell[T]):
     if changed:
       self.set(value)
     return changed
+
+
+@dataclass(eq=False)
+class DurableCell(LocalCell[T]):
+  """A durable State's value: every `set` that changes it is also stored, until the attempt is released."""
+
+  adapter: pydantic.TypeAdapter[T] = field(kw_only=True)
+  """The State's `json_adapter()`."""
+  key: StateKey = field(kw_only=True)
+  durable: DurableStates = field(kw_only=True)
+  released: bool = False
+  """Set once the attempt is released (`Runtime.released`): a run that ignored
+  its cancellation then only changes the value in memory, so it can't bring
+  back a purged value or race the next start's restore."""
+
+  def set(self, value: T, /):
+    """Serialize the value, `LocalCell.set` it, then queue storing it; an unchanged value stores nothing.
+
+    The write is queued, not stored, when this returns: `DurableStates` stores
+    queued writes in order, shortly after.
+
+    Raises:
+      Exception: whatever serializing or `LocalCell.set` (a Derived value)
+        raised; nothing is changed or queued then.
+    """
+    if unchanged(self.value, value):
+      return
+    raw = self.adapter.dump_json(value).decode()
+    super().set(value)
+    if not self.released:
+      self.durable[self.key] = raw
 
 
 @dataclass(eq=False)
@@ -276,12 +310,24 @@ class ReadOnlyView:
 
 
 def attempt_cells(
-  members: Mapping[str, Readable[Any, Any]], /, *, process: str
+  members: Mapping[str, Readable[Any, Any]],
+  /,
+  *,
+  process: str,
+  key: Key,
+  durable: DurableStates,
 ) -> dict[str, Cell[Any]]:
   """Fresh cells for a process's States and Derived values, by name.
 
-  States start at their defaults; Derived values are then computed from them,
-  through one read-only view of the cells.
+  States start at their defaults, durable ones at their stored values;
+  Derived values are then computed from them, through one read-only view of
+  the cells.
+
+  Args:
+    members: The States and Derived values.
+    process: The class name, for errors.
+    key: The task.
+    durable: Where durable States keep their values.
 
   Raises:
     Exception: whatever a Derived function raised, or `RuntimeError` for one
@@ -290,7 +336,15 @@ def attempt_cells(
   cells: dict[str, Cell[Any]] = {}
   view = ReadOnlyView(process, cells)
   for name, member in members.items():
-    if isinstance(member, State):
+    if isinstance(member, State) and member.durable:
+      state_key = (key.process, key.id, name)
+      cells[name] = DurableCell[Any](
+        restore(member, state_key, durable),
+        adapter=member.json_adapter(),
+        key=state_key,
+        durable=durable,
+      )
+    elif isinstance(member, State):
       cells[name] = LocalCell[Any](member.default)
     else:
       compute = partial(member.compute, view)

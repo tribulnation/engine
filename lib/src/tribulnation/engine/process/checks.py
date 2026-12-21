@@ -1,4 +1,4 @@
-"""Checks of a process class's declarations when it's defined: requirements, loops, handlers, `run()` (docs: concepts/processes.md)."""
+"""Checks of a process class's declarations when it's defined: durable States, requirements, loops, handlers, `run()` (docs: concepts/processes.md)."""
 
 from typing_extensions import TYPE_CHECKING, Any, Callable
 import inspect
@@ -38,7 +38,7 @@ def check_declarations(
   model: 'type[BaseParams] | None',
   default_run: Callable[..., Any],
 ):
-  """Check a process class's requirements, loops and handlers when it's defined (docs: concepts/processes.md).
+  """Check a process class's durable States, requirements, loops and handlers when it's defined (docs: concepts/processes.md).
 
   Args:
     cls: The class being defined.
@@ -50,6 +50,9 @@ def check_declarations(
     TypeError: on the first mistake, with a message that names the fix.
   """
   members = cls.members
+  for state in members.states.values():
+    if isinstance(state, State) and state.durable:
+      state.json_adapter()
   requirements = list(members.requirements.values())
   for requirement in requirements:
     check_requirement(requirement)

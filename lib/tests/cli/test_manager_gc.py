@@ -116,7 +116,9 @@ async def test_gateway_tunes_gc_around_serving(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.asyncio
-async def test_worker_freezes_before_running_tasks(monkeypatch: pytest.MonkeyPatch):
+async def test_worker_freezes_before_running_tasks(
+  monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
   from tribulnation.engine import workers
 
   calls: list[Any] = []
@@ -134,7 +136,9 @@ async def test_worker_freezes_before_running_tasks(monkeypatch: pytest.MonkeyPat
 
   monkeypatch.setattr(workers, 'Worker', FakeWorker)
   monkeypatch.setattr(gc_tuning, 'tuned_gc', fake_tuned_gc(calls))
-  cfg = EngineConfig.model_validate({'daemon': {'diagnostics': {'interval': 0}}})
+  cfg = EngineConfig.model_validate(
+    {'daemon': {'db': str(tmp_path / 'engine.db'), 'diagnostics': {'interval': 0}}}
+  )
 
   await worker_cli._run_worker(
     cfg, index=0, incarnation=1, coordinator='coordinator.sock', gateway=''
