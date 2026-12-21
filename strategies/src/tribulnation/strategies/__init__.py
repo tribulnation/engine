@@ -6,5 +6,7 @@
 PROCESSES: tuple[str, ...] = (
   'tribulnation.strategies.spread_watch:SpreadWatch',
   'tribulnation.strategies.dca:Dca',
+  'tribulnation.strategies.hedged_taker:HedgedTaker',
+  'tribulnation.strategies.hedged_maker:HedgedMaker',
 )
 """Process targets (`<module>:<Class>`) of every strategy in the package, in the order `engine.toml` lists them."""

@@ -16,7 +16,7 @@ args    = { market = "sim:perp:BTC" }
 [[tasks]]
 process = "dca"
 id      = "btc"
-args    = { market = "sim:perp:BTC", amount = "500", every = 5 }
+args    = { market = "sim:perp:BTC", notional = "500", total_notional = "100000", interval = 5, max_price = "1000000" }
 
 [[tasks]]
 process = "spread-watch"
