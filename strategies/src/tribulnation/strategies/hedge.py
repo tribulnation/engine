@@ -1,8 +1,9 @@
 """Shared base of the hedged strategies: trade one perp market and hedge every fill on another.
 
 A task treats its two markets on the account as its own. It cancels the open orders on
-`market` when it starts and stops, caps the position on `market` at `max_notional`, and hedges
-its fills on `hedge` with confirmed `MARKET` orders.
+`market` when it starts and stops, caps the position on `market` at `max_notional`, hedges
+its fills on `hedge` with confirmed `MARKET` orders, and stops once the position is at the cap
+and hedged.
 """
 
 from dataclasses import dataclass
@@ -39,7 +40,7 @@ class HedgedParams(BaseParams):
   slippage_bps: Decimal = Decimal(50)
   """Worst hedge price, in basis points beyond the hedge market's best price (50 is 0.5%)."""
   edge_bps: Decimal = Decimal(10)
-  """Trade only at prices this far better than the hedge market's best price, in basis points."""
+  """Trade only at prices this far better than the hedge market's best price after both legs' fees, in basis points."""
   max_margin_ratio: Decimal = Decimal('0.5')
   """Pause while either venue's maintenance margin is above this share of its equity (1 is liquidation)."""
 
@@ -62,6 +63,10 @@ P = TypeVar('P', bound=HedgedParams)
 class Hedged(Process[P]):
   """Hedge every fill on `market` on `hedge`; subclasses place the orders on `market`."""
 
+  maker = False
+  """Whether orders on `market` pay the maker fee, else the taker fee."""
+  finished_at: Decimal | None = None
+  """Price at which it stopped itself at `max_notional`."""
   paused = State[str | None](None)
   """Why it opens no new risk, e.g. tight margin; `None` while it may."""
   fills = Stream[Fill](ui=True)
@@ -73,11 +78,21 @@ class Hedged(Process[P]):
       self.sdk.perp_market(p.market), self.sdk.perp_market(p.hedge)
     )
     # Positions after the cancel, so a leftover quote can't fill unseen in between.
-    self.rules, self.hedge_rules, _ = await asyncio.gather(
-      self.market.rules(), self.hedge.rules(), self.market.cancel_open_orders()
+    self.rules, self.hedge_rules, fees, hedge_fees, _ = await asyncio.gather(
+      self.market.rules(),
+      self.hedge.rules(),
+      self.market.fees(),
+      self.hedge.fees(),
+      self.market.cancel_open_orders(),
     )
     ours, theirs = await asyncio.gather(self.market.position(), self.hedge.position())
     self.sign = 1 if p.side == 'buy' else -1
+    if self.maker:
+      fee = fees.maker_buy if self.sign > 0 else fees.maker_sell
+    else:
+      fee = fees.taker_buy if self.sign > 0 else fees.taker_sell
+    self.fee = fee + (hedge_fees.taker_sell if self.sign > 0 else hedge_fees.taker_buy)
+    """Fee rate of an order on `market` plus that of its hedge."""
     self.position = ours.size
     """Position on `market`: read at start, then moved by each fill."""
     self.unhedged = -(ours.size + theirs.size)
@@ -141,8 +156,24 @@ class Hedged(Process[P]):
     else:
       return response.filled_qty.copy_sign(qty)
 
+  def left(self, price: Decimal) -> Decimal:
+    """Notional still to place on `market` at `price` before the position is at `max_notional`."""
+    return self.params.max_notional - self.position * self.sign * price
+
+  def hedged(self, price: Decimal) -> bool:
+    """Whether what is unhedged is under the hedge's minimum at `price`."""
+    return abs(self.unhedged) < self.hedge_rules.min_qty(price)
+
+  async def finish_at_cap(self, price: Decimal):
+    """Stop the task once nothing is left of `max_notional` to place at `price` and nothing to hedge."""
+    left = self.rules.notional2qty(self.left(price), price=price)
+    if left is None and self.hedged(price) and not self.stuck:
+      self.log.info('position at max_notional and hedged: stopping')
+      self.finished_at = price
+      await self.tasks.stop(type(self), self.id)
+
   async def order_qty(self, price: Decimal) -> Decimal | None:
-    """Base quantity of the next order on `market` at `price`: `order_notional`, cut to what is left of `max_notional` and to what both venues can open; None while paused, a hedge is pending or it is under the minimum."""
+    """Base quantity of the next order on `market` at `price`: `order_notional`, or all that is left of `max_notional` if the rest would be under the minimum, cut to what both venues can open; None while paused, a hedge is pending or it is under the minimum."""
     p = self.params
     a, b, x, y = await asyncio.gather(
       self.market.collateral(ttl=TTL),
@@ -156,24 +187,33 @@ class Hedged(Process[P]):
       reason = f'margin ratio {ratio:.3f} above {p.max_margin_ratio}'
     if self.paused.update(reason) and reason:
       self.log.warning('paused: %s', reason)
-    if reason is None and abs(self.unhedged) < self.hedge_rules.min_qty(price):
-      left = p.max_notional - self.position * self.sign * price
-      return self.rules.notional2qty(min(p.order_notional, left, x, y), price=price)
+    if reason is None and self.hedged(price):
+      left = self.left(price)
+      notional = min(p.order_notional, x, y)
+      if self.rules.notional2qty(left - notional, price=price) is None:
+        notional = min(left, x, y)
+      return self.rules.notional2qty(notional, price=price)
 
   def edge_price(self, price: Decimal) -> Decimal:
-    """`edge_bps` better than `price` for `side` on `market`, rounded away from it to the tick."""
-    edged = price * (1 - self.sign * self.params.edge_bps / BPS)
+    """`edge_bps` better than `price` for `side` on `market` after both legs' fees, rounded away from it to the tick."""
+    edged = price * (1 - self.sign * (self.params.edge_bps / BPS + self.fee))
     rules = self.rules
     return rules.trunc_price(edged) if self.sign > 0 else rules.ceil_price(edged)
 
   async def shutdown(self, reason: StopReason):
-    """Cancel the quote and log any leg left unhedged."""
+    """Cancel the quote and log any leg left unhedged: as an error unless it finished with less than the hedge's minimum."""
     # Cancel twice: a quote still on its way when the loops stopped lands in between.
     await self.market.cancel_open_orders()
     await asyncio.sleep(0.5)
     await self.market.cancel_open_orders()
     a, b = await asyncio.gather(self.market.position(), self.hedge.position())
-    if a.size + b.size:
+    unhedged = a.size + b.size
+    at = self.finished_at
+    if unhedged and at and abs(unhedged) < self.hedge_rules.min_qty(at):
+      self.log.info(
+        '%s on %s left unhedged, under its minimum', -unhedged, self.hedge.id
+      )
+    elif unhedged:
       self.log.error(
         'stopped with %s on %s against %s on %s: hedge the rest by hand',
         a.size,

@@ -153,11 +153,12 @@ class Reconciler:
 
     While the stack is paused, a stop agrees with the pause and is no takeover,
     and an auto-start (another task requiring one of its tasks) counts as a start.
+    A task stopping itself is no takeover either: the reconcile sees it `stopped`.
     """
     name = self.stacks.members().get(action.key)
     if (
       name is None
-      or action.actor == 'runtime'
+      or action.actor in ('runtime', action.key)
       or actor_stack(action.actor) == name
       or (status := self.stacks.states[name].status) not in WATCHED
     ):

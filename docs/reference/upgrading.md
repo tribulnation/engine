@@ -13,6 +13,17 @@
 
 What changes when you move an engine project or database from an older release.
 
+## From 0.16.0
+
+Upgrading to 0.16.1 needs no database change. The engine's `strategies` extra now requires tribulnation-strategies 0.4, which changes how `hedged-taker` and `hedged-maker` behave (see Changed); their params are unchanged. tribulnation-strategies 0.4.0 requires engine 0.16.1.
+
+Changed:
+
+1. **Hedged strategies stop at the cap:** in tribulnation-strategies 0.4.0, a `hedged-taker` or `hedged-maker` task stops itself, as `stopped`, once its position is at `max_notional` and every fill is hedged; the maker's quote is cancelled by the stop. It used to keep running with nothing to do. Its stack shows it as drift (`drifted`); a re-apply, a resume or an engine start with the task in a stack or `[[tasks]]` entry starts it again, and it stops again at once ([Hedged taker](../strategies/hedged_taker.md#how-it-behaves)).
+2. **The last order takes the remainder:** when what is left of `max_notional` after an order of `order_notional` would be under the market's minimum order, that order takes all of it, so the position reaches `max_notional` instead of stopping one small order short.
+3. **`edge_bps` is net of fees:** both strategies read the account's fee rates from both venues when a task starts and clear `edge_bps` after them: the maker after its maker fee on `market` and the taker fee on `hedge`, the taker after the taker fees on both. It used to be gross. To trade at the same prices as before, lower `edge_bps` by those fees; on a market whose venue can't read account fees, the task fails at start and retries every 5 seconds ([Hedged maker](../strategies/hedged_maker.md#params)).
+4. **A task stopping itself doesn't detach its stack:** the engine counts it as drift, like any stopped task, not as a takeover. A stack whose task stopped itself used to become `detached`.
+
 ## From 0.15.1
 
 Upgrading to 0.16.0 moves the built-in strategies with it: tribulnation-strategies 0.3.0 requires engine 0.16, and the engine's `strategies` extra requires strategies 0.3. If you run `hedged-taker`, `hedged-maker` or `dca`, rename their params as you upgrade (see Changed). On its first start the engine adds a `task_state` table to `engine.db`; rolling back is safe, since an older engine ignores it.

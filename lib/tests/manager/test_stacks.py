@@ -115,6 +115,17 @@ class Gated(Process[FeedParams], name='st-gated'):
     await asyncio.Event().wait()
 
 
+class Done(Process[FeedParams], name='st-done'):
+  """Stops itself once `finish` is set, as a strategy does when it's done."""
+
+  finish: asyncio.Event | None = None
+
+  async def run(self):
+    assert Done.finish is not None
+    await Done.finish.wait()
+    await self.tasks.stop(Done, self.id)
+
+
 Fixture = tuple[Manager, AsyncClient]
 
 STACK = {
@@ -137,7 +148,7 @@ def make_manager(path: Path, **stacks: Any) -> Manager:
     )
   )
   manager = Manager(runtime, Store(path), config)
-  return manager.register(Feed, Hedger, Maker, Stuck)
+  return manager.register(Feed, Hedger, Maker, Stuck, Done)
 
 
 @pytest_asyncio.fixture
@@ -538,6 +549,22 @@ async def test_only_another_actor_detaches_a_stack(api: Fixture):
     'detached',
     'st-feed/btc stopped by stack:eth by ui',
   )
+
+
+@pytest.mark.asyncio
+async def test_a_task_stopping_itself_drifts_its_stack_without_detaching_it(
+  api: Fixture,
+):
+  manager, client = api
+  Done.finish = asyncio.Event()
+  await apply(client, 'btc', {'tasks': [{'process': 'st-done', 'id': 'btc'}]})
+
+  Done.finish.set()
+
+  await until(lambda: manager.stacks.states['btc'].status == 'drifted')
+  assert status(manager, Done, 'btc') == 'stopped'
+  audit = (await client.get('/api/stacks/btc/audit')).json()
+  assert [e['action'] for e in audit] == ['apply']
 
 
 @pytest.mark.asyncio
