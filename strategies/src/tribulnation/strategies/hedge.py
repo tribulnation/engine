@@ -116,7 +116,9 @@ class Hedged(Process[P]):
     best = book.asks if side > 0 else book.bids
     if not best:
       return
-    price = rules.round_price(best[0].price * (1 + side * self.params.slippage_bps / BPS))
+    price = rules.round_price(
+      best[0].price * (1 + side * self.params.slippage_bps / BPS)
+    )
     if abs(qty) >= rules.min_qty(price):
       filled = await self.place(self.params.hedge, qty=qty, price=price)
       if filled is not None:

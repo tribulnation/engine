@@ -109,7 +109,12 @@ async def test_takes_up_to_size_and_hedges_each_take_once(tmp_path: Path):
     takes, hedges = placed(run, 'a'), placed(run, 'b')
     assert [o.qty for o in hedges] == [o.qty for o in takes]
     assert {o.type for o in takes + hedges} == {'MARKET'}
-    assert all(Decimal('60120') * Decimal('0.994') < o.price < Decimal('60120') * Decimal('0.996') for o in hedges)
+    assert all(
+      Decimal('60120') * Decimal('0.994')
+      < o.price
+      < Decimal('60120') * Decimal('0.996')
+      for o in hedges
+    )
     markets = {u.event.market for u in updates if u.name == 'fills'}  # type: ignore[attr-defined]
     assert markets == {A, B}
 
