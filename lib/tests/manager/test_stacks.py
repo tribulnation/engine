@@ -770,6 +770,7 @@ async def served(manager: Manager) -> AsyncIterator[AsyncClient]:
 
 
 def open_gate():
+  """Let the gate's task become ready."""
   assert Gate.opened is not None
   Gate.opened.set()
 

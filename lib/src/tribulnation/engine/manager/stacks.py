@@ -154,8 +154,8 @@ class Stacks:
       self.reapply_skip.add(name)
 
   async def reapply(self) -> bool:
-    """Re-apply every `applied` or `drifted` stack once, as actor `engine`, if
-    `reapply_on_start`; one whose plan has errors is `failed`. A stack a person
+    """Re-apply every `applied` or `drifted` stack once, as actor `engine`; one whose
+    plan has errors is `failed`. A stack a person
     changed since it started (paused, deleted, applied, or a task started,
     restarted or stopped, `skip`) is left as it is. False if a stack raised: it is `failed`."""
     started = now()
