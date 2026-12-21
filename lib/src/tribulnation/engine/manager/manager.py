@@ -90,7 +90,6 @@ class Manager:
         self.load_stacks(*self.config.engine.stacks)
         for task in self.config.tasks:
           await self.start(task.process, task.id, task.args, actor='config')
-      # In the background: the API serves meanwhile, and `pause --all` through it wins.
       self.stacks.start_reapply()
     except BaseException as exc:
       await self.__aexit__(type(exc), exc, exc.__traceback__)
@@ -172,8 +171,7 @@ class Manager:
     *,
     actor: str = 'api',
   ) -> TaskInfo:
-    """Start a task; see `Runtime.start`. While the re-apply on start runs, a
-    start that went through makes it leave the task's stack alone (`Stacks.touching`).
+    """Start a task; see `Runtime.start`.
 
     Raises:
       KeyError: if the process name is unknown.
@@ -182,21 +180,22 @@ class Manager:
       TypeError: if params are a model of another process.
     """
     resolved = self.resolve(process)
-    async with self.stacks.touching(task_key(resolved.name, id)):
-      return await self.runtime.start(resolved, id, params, actor=actor)
+    key = task_key(resolved.name, id)
+    await self.stacks.settle(key)
+    info = await self.runtime.start(resolved, id, params, actor=actor)
+    self.stacks.skip(key)
+    return info
 
   async def stop(self, process: ProcessRef, id: str, *, actor: str = 'api'):
     """Stop a task and wait for its cleanup; a no-op if it isn't active.
-
-    While the re-apply on start runs, it then leaves the task's stack alone, so
-    it can't start the task again (`Stacks.touching`).
 
     Raises:
       KeyError: if the process name is unknown.
     """
     resolved = self.resolve(process)
-    async with self.stacks.touching(task_key(resolved.name, id)):
-      pass
+    key = task_key(resolved.name, id)
+    await self.stacks.settle(key)
+    self.stacks.skip(key)
     await self.runtime.stop(resolved, id, actor=actor)
 
   async def restart(
@@ -208,8 +207,6 @@ class Manager:
     actor: str = 'api',
   ) -> TaskInfo:
     """Stop a task if active, then start it with new params or its current ones.
-    While the re-apply on start runs, a restart that went through makes it leave
-    the task's stack alone (`Stacks.touching`).
 
     Raises:
       KeyError: if the process name is unknown.
@@ -217,8 +214,11 @@ class Manager:
       pydantic.ValidationError: if raw params don't validate.
     """
     resolved = self.resolve(process)
-    async with self.stacks.touching(task_key(resolved.name, id)):
-      return await self.runtime.restart(resolved, id, params, actor=actor)
+    key = task_key(resolved.name, id)
+    await self.stacks.settle(key)
+    info = await self.runtime.restart(resolved, id, params, actor=actor)
+    self.stacks.skip(key)
+    return info
 
   def active(self) -> list[TaskInfo]:
     """Snapshots of the tasks that haven't finished."""

@@ -7,7 +7,6 @@ stay unmanaged and behave as before.
 """
 
 from collections.abc import Callable, Mapping
-from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 import asyncio
@@ -134,31 +133,31 @@ class Stacks:
     task.cancel()
     await asyncio.wait({task})
 
-  @asynccontextmanager
-  async def touching(self, key: str):
-    """Around a person's start, restart or stop of task `key` (`Manager`): while
-    the re-apply on start runs, if it is applying the task's stack now, the
-    change waits for that apply, so it lands after it (and detaches or drifts the
-    stack); once the change went through, the re-apply leaves that stack alone,
-    so it can't undo it."""
-    if self.reapply_status != 'running' or (name := self.members().get(key)) is None:
-      yield
-      return
-    if (state := self.states.get(name)) is not None and state.status == 'applying':
+  async def settle(self, key: str):
+    """Wait for the apply of task `key`'s stack if the re-apply on start is applying it."""
+    if (
+      self.reapply_status == 'running'
+      and (name := self.members().get(key)) is not None
+      and (state := self.states.get(name)) is not None
+      and state.status == 'applying'
+    ):
       async with self.lock:
         pass
-    yield
-    if name not in self.reapply_skip:
-      logger.info('re-apply on start leaves stack %s: task %s changed', name, key)
-    self.reapply_skip.add(name)
+
+  def skip(self, key: str):
+    """Make the running re-apply on start leave task `key`'s stack alone."""
+    if (
+      self.reapply_status == 'running' and (name := self.members().get(key)) is not None
+    ):
+      if name not in self.reapply_skip:
+        logger.info('re-apply on start leaves stack %s: task %s changed', name, key)
+      self.reapply_skip.add(name)
 
   async def reapply(self) -> bool:
     """Re-apply every `applied` or `drifted` stack once, as actor `engine`, if
     `reapply_on_start`; one whose plan has errors is `failed`. A stack a person
     changed since it started (paused, deleted, applied, or a task started,
-    restarted or stopped, `touching`) is left as it is. False if a stack raised: it is `failed`."""
-    if not self.config.reapply_on_start:
-      return True
+    restarted or stopped, `skip`) is left as it is. False if a stack raised: it is `failed`."""
     started = now()
     ok = True
     for name, state in list(self.states.items()):

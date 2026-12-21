@@ -22,7 +22,7 @@ The manager (`manager/`) turns every status change, log line and State update in
 3. Start the store writers, metrics and stacks.
 4. Load `[engine] processes`, start the `[[tasks]]` from `engine.toml` as actor `config`, then start the re-apply of stacks in the background if that is enabled.
 
-The HTTP server (and MCP) starts only after this, but doesn't wait for the re-apply: one venue that holds its stacks back can't keep the API, and with it the emergency stop, down. `GET /api/health` reports `reapply: running` until it ends. It takes the stacks' lock for each stack and decides there, from the stored state, whether a person changed the stack since it started (status no longer `applied` or `drifted`, another spec, `applied_at` after its start, or a task of it stopped, or started or restarted successfully, through `Manager`, `Stacks.touching`); those it skips. Only a confirmed `pause --all` ends it (`Stacks.stop_reapply`), before taking the lock; that, and shutdown, keep the stack it was applying as it was stored, so `pause --all` notes it like the others and the next start re-applies it. Without workers, the gateway client connects before the manager is built; with workers, only the workers connect.
+The HTTP server (and MCP) starts only after this, but doesn't wait for the re-apply. Without workers, the gateway client connects before the manager is built; with workers, only the workers connect.
 
 ## From the runtime to the screen
 

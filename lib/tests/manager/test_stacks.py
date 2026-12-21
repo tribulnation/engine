@@ -752,12 +752,9 @@ async def held_reapply(path: Path) -> Manager:
 async def test_api_serves_while_reapply_runs(tmp_path):
   path = tmp_path / 'engine.db'
   async with await held_reapply(path) as manager:
-    transport = ASGITransport(app=manager_api(manager))
-    async with AsyncClient(transport=transport, base_url='http://test') as client:
-      await until(lambda: status(manager, Gated, 'btc') == 'waiting')
+    async with served(manager) as client:
       assert (await client.get('/api/health')).json()['reapply'] == 'running'
-      assert Gate.opened is not None
-      Gate.opened.set()
+      open_gate()
       await reapplied(manager)
       assert (await client.get('/api/health')).json()['reapply'] == 'done'
       assert status(manager, Feed, 'eth') == 'running'
