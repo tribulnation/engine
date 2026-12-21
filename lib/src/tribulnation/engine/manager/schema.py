@@ -109,7 +109,6 @@ CREATE TABLE IF NOT EXISTS task_state (
     task_id    TEXT NOT NULL,
     name       TEXT NOT NULL,
     value      TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
     PRIMARY KEY (process, task_id, name)
 );
 """

@@ -142,8 +142,8 @@ async def _serve_manager(
   try:
     await _serve(runtime, cfg, host=host, port=port)
   finally:
+    durable.close()  # first: a failing gateway exit mustn't skip it
     await sdk.__aexit__(None, None, None)
-    durable.close()
     exit_if_stuck(runtime)
 
 

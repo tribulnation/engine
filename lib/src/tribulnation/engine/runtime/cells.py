@@ -12,7 +12,7 @@ import pydantic
 
 from tribulnation.engine.process import Readable, State
 
-from .durable import DurableValues, StateKey, adapter, stored
+from .durable import DurableStates, StateKey, restore
 from .streams import LocalInbox
 from .task import Key, now
 
@@ -144,26 +144,33 @@ class LocalCell(Cell[T]):
 
 @dataclass(eq=False)
 class DurableCell(LocalCell[T]):
-  """A durable State's value: every `set` that changes it is also stored."""
+  """A durable State's value: every `set` that changes it is also stored, until the attempt is released."""
 
-  key: StateKey = field(kw_only=True)
-  values: DurableValues = field(kw_only=True)
   adapter: pydantic.TypeAdapter[T] = field(kw_only=True)
+  """The State's `json_adapter()`."""
+  key: StateKey = field(kw_only=True)
+  durable: DurableStates = field(kw_only=True)
+  released: bool = False
+  """Set once the attempt is released (`Runtime.released`): a run that ignored
+  its cancellation then only changes the value in memory, so it can't bring
+  back a purged value or race the next start's restore."""
 
   def set(self, value: T, /):
-    """Serialize the value and queue storing it, then `LocalCell.set` it; an unchanged value stores nothing.
+    """Serialize the value, `LocalCell.set` it, then queue storing it; an unchanged value stores nothing.
 
-    The write is queued, not stored, when this returns: `DurableValues` stores
+    The write is queued, not stored, when this returns: `DurableStates` stores
     queued writes in order, shortly after.
 
     Raises:
-      Exception: whatever serializing raised, with nothing changed, or whatever
-        `LocalCell.set` raised (a Derived value), with the write already queued.
+      Exception: whatever serializing or `LocalCell.set` (a Derived value)
+        raised; nothing is changed or queued then.
     """
     if unchanged(self.value, value):
       return
-    self.values[self.key] = self.adapter.dump_json(value).decode()
+    raw = self.adapter.dump_json(value).decode()
     super().set(value)
+    if not self.released:
+      self.durable[self.key] = raw
 
 
 @dataclass(eq=False)
@@ -308,7 +315,7 @@ def attempt_cells(
   *,
   process: str,
   key: Key,
-  durable: DurableValues,
+  durable: DurableStates,
 ) -> dict[str, Cell[Any]]:
   """Fresh cells for a process's States and Derived values, by name.
 
@@ -332,10 +339,10 @@ def attempt_cells(
     if isinstance(member, State) and member.durable:
       state_key = (key.process, key.id, name)
       cells[name] = DurableCell[Any](
-        stored(member, state_key, durable),
+        restore(member, state_key, durable),
+        adapter=member.json_adapter(),
         key=state_key,
-        values=durable,
-        adapter=adapter(member),
+        durable=durable,
       )
     elif isinstance(member, State):
       cells[name] = LocalCell[Any](member.default)

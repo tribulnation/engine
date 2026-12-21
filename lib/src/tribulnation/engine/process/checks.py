@@ -1,10 +1,8 @@
 """Checks of a process class's declarations when it's defined: durable States, requirements, loops, handlers, `run()` (docs: concepts/processes.md)."""
 
-from typing_extensions import TYPE_CHECKING, Any, Callable, TypeVar, get_args
+from typing_extensions import TYPE_CHECKING, Any, Callable
 import inspect
 import math
-
-import pydantic
 
 from .declare import Handler, Loop, WakeSource
 from .handle import BaseRequirement, RequirementAll
@@ -33,29 +31,6 @@ def params_list(function: Callable[..., Any], /) -> str:
   return ', '.join(inspect.signature(function).parameters)
 
 
-def check_durable(state: State[Any, Any], /):
-  """Check that a durable State declares its type, `State[T](...)`, JSON-serializable and without type variables.
-
-  Raises:
-    TypeError: naming the State, if it doesn't.
-  """
-  args = get_args(getattr(state, '__orig_class__', None))
-  if (
-    args
-    and not isinstance(args[0], TypeVar)
-    and not getattr(args[0], '__parameters__', ())
-  ):
-    try:
-      pydantic.TypeAdapter(args[0])
-      return
-    except pydantic.PydanticSchemaGenerationError:
-      pass
-  raise TypeError(
-    f'durable State {state.owner.__name__}.{state.name} needs its type: '
-    'State[T](default, durable=True), with T JSON-serializable and without type variables'
-  )
-
-
 def check_declarations(
   cls: 'type[Process[Any]]',
   /,
@@ -77,7 +52,7 @@ def check_declarations(
   members = cls.members
   for state in members.states.values():
     if isinstance(state, State) and state.durable:
-      check_durable(state)
+      state.json_adapter()
   requirements = list(members.requirements.values())
   for requirement in requirements:
     check_requirement(requirement)

@@ -30,7 +30,7 @@ async def supervise(runtime: 'Runtime', task: Task):
   recovering = False
   try:
     while True:
-      await stored(runtime)  # a restart restores this task's last writes
+      await runtime.durable.flush()  # a restart restores this task's last writes
       attempt = runtime.new_attempt(task, recovering=recovering)
       reason, error, overrun, abandoned = await run_attempt(runtime, attempt)
       task.stop_reason = reason
@@ -59,6 +59,7 @@ async def supervise(runtime: 'Runtime', task: Task):
         return await finish(runtime, task, 'stopped')
       task.restarts.append(asyncio.get_running_loop().time())
   except asyncio.CancelledError:
+    # No flush: the process's `TaskStates.close()` applies the queued writes.
     abandon(runtime, task)
     runtime.finish(task, 'stopped')
     raise
@@ -68,7 +69,7 @@ async def supervise(runtime: 'Runtime', task: Task):
     abandon(runtime, task)
     record_error(task, error)
     try:
-      await stored(runtime)
+      await runtime.durable.flush()
     finally:  # even if cancelled meanwhile
       runtime.finish(task, 'error')
 
@@ -76,16 +77,8 @@ async def supervise(runtime: 'Runtime', task: Task):
 async def finish(runtime: 'Runtime', task: Task, status: Status, /):
   """`runtime.finish`, once the task's durable writes are stored: a purge or a
   start elsewhere then sees every one."""
-  await stored(runtime)
+  await runtime.durable.flush()
   runtime.finish(task, status)
-
-
-async def stored(runtime: 'Runtime', /):
-  """Wait until every queued durable State write is stored; never raises."""
-  try:
-    await runtime.durable.flush()
-  except Exception:
-    logger.exception('durable States: waiting for queued writes failed')
 
 
 def ran_for(attempt: Attempt, /) -> float:

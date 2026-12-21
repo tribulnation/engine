@@ -195,7 +195,7 @@ class Store:
     return {(row['process'], row['task_id']): row['start'] for row in rows}
 
   async def delete_task(self, process: str, id: str):
-    """Remove a task with its durable State values, logs and attempts.
+    """Remove a task with its stored durable States, logs and attempts.
 
     The task row goes last, so a purge cut short can run again.
     """

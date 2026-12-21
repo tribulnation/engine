@@ -54,7 +54,7 @@ from tribulnation.engine.runtime import (
   Runtime,
   Task,
 )
-from tribulnation.engine.runtime.durable import DurableValues
+from tribulnation.engine.runtime.durable import DurableStates
 from tribulnation.engine.runtime.stopping import stop_task
 from tribulnation.engine.runtime.task import now
 
@@ -184,7 +184,7 @@ class Worker:
   sdk: Any
   index: int
   incarnation: int
-  durable: DurableValues
+  durable: DurableStates
   runtime: WorkerRuntime | None = None
   link: Connection = field(init=False)
   exiting: asyncio.Event = field(default_factory=asyncio.Event)

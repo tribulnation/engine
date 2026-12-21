@@ -16,6 +16,8 @@ from tribulnation.engine.manager.store import LOG_ROWS_PER_INSERT, LogRecord
 from tribulnation.engine.manager.task_state import TaskStates
 from tribulnation.engine.process import BaseParams, Process, RestartPolicy, State
 from tribulnation.engine.runtime import Key, LogEntry, Runtime
+from tribulnation.engine.runtime.cells import LocalCell, attempt_cells
+from tribulnation.engine.runtime.durable import MemoryStates
 
 pytestmark = pytest.mark.asyncio
 
@@ -60,7 +62,7 @@ def value(manager: Manager, name: str) -> Any:
 
 
 def rows(path: Path) -> list[tuple[str, str, str, str]]:
-  """Every `task_state` row, without `updated_at`."""
+  """Every `task_state` row."""
   with sqlite3.connect(path) as db:
     return db.execute(
       'SELECT process, task_id, name, value FROM task_state ORDER BY name'
@@ -169,7 +171,6 @@ async def test_a_set_during_a_log_flush_neither_waits_nor_fails(tmp_path: Path):
       await asyncio.sleep(0)
     await flush
   durable.close()
-  assert not durable.thread.is_alive()
   assert sets > 1
   assert rows(path) == [(Tally.name, 't', 'count', str(sets))]
   with sqlite3.connect(path) as db:
@@ -264,3 +265,82 @@ async def test_a_restart_restores_the_previous_attempts_last_write(tmp_path: Pat
     await manager.start(Tally, 't', actor='test')
     await until(lambda: value(manager, 'count') == 3)
     assert manager.runtime.tasks[KEY].attempts == 3
+
+
+class Guarded(Process[BaseParams], name='durable-guarded'):
+  """A durable State whose Derived value rejects a negative balance."""
+
+  balance = State[int](0, durable=True)
+
+  @Process.derived
+  def checked(self) -> int:
+    if self.balance() < 0:
+      raise ValueError('negative balance')
+    return self.balance()
+
+
+async def test_a_set_a_derived_value_rejects_stores_nothing():
+  durable = MemoryStates()
+  members = Guarded.members.states
+  cells = attempt_cells(
+    members, process='Guarded', key=Key(Guarded.name, 'g'), durable=durable
+  )
+  balance = cells['balance']
+  assert isinstance(balance, LocalCell)
+  balance.set(5)
+  with pytest.raises(ValueError, match='negative balance'):
+    balance.set(-1)
+  assert balance() == 5
+  await durable.flush()
+  restarted = attempt_cells(
+    members, process='Guarded', key=Key(Guarded.name, 'g'), durable=durable
+  )
+  assert restarted['balance']() == 5
+
+
+release = asyncio.Event()
+"""Set to let a `Stubborn` run end on its next cancellation."""
+
+
+class Stubborn(Process[BaseParams], name='durable-stubborn'):
+  """Keeps setting a durable State, swallowing every cancellation until `release` is set."""
+
+  stop_timeout = 0.1
+  ticks = State[int](0, durable=True)
+
+  async def run(self):
+    while True:
+      self.ticks.set(self.ticks() + 1)
+      try:
+        await asyncio.sleep(0.005)
+      except asyncio.CancelledError:
+        if release.is_set():
+          raise
+
+
+async def test_an_abandoned_run_stores_nothing_after_its_task_is_purged(
+  tmp_path: Path,
+):
+  release.clear()
+  path = tmp_path / 'engine.db'
+  durable = TaskStates(path)
+  runtime = Runtime(cast(Any, None), waiting_timeout=1.0, durable=durable)
+  async with Manager(runtime, Store(path)).register(Stubborn) as manager:
+    await manager.start(Stubborn, 's', actor='test')
+    task = manager.runtime.tasks[Key(Stubborn.name, 's')]
+    ticks = lambda: 0 if task.attempt is None else task.attempt.cells['ticks']()
+    try:
+      await until(lambda: ticks() > 0)
+      transport = ASGITransport(app=manager_api(manager))
+      async with AsyncClient(transport=transport, base_url='http://test') as client:
+        purge = await client.delete(f'/api/task/{Stubborn.name}/s?purge=true')
+      assert purge.status_code == 204
+      after_purge = ticks()
+      await until(lambda: ticks() > after_purge + 2)  # the abandoned run still sets
+      await durable.flush()
+      assert rows(path) == []
+    finally:
+      release.set()  # else the manager waits for the run forever
+    await until(lambda: task.attempt is not None and not task.attempt.stuck)
+  durable.close()
+  assert rows(path) == []

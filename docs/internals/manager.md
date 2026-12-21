@@ -36,7 +36,7 @@ Log lines reach the live feed at once. For storage they go on a bounded queue, a
 
 ## engine.db
 
-`engine.db` (`[daemon] db`) is SQLite in WAL mode. It holds the latest snapshot of every task, one row per attempt, the logs, the stacks with their audit log, and the values of durable States (`task_state`). The schema version lives in `PRAGMA user_version`, and `manager/schema.py` migrates it in place. Metrics go to `<db stem>.metrics.db` next to it.
+`engine.db` (`[daemon] db`) is SQLite in WAL mode. It holds the latest snapshot of every task, one row per attempt, the logs, the stacks with their audit log, and durable States (`task_state`). The schema version lives in `PRAGMA user_version`, and `manager/schema.py` migrates it in place. Metrics go to `<db stem>.metrics.db` next to it.
 
 Both files use WAL with `synchronous=NORMAL`: a commit doesn't wait for the disk, so a manager crash loses nothing, and an OS crash or power loss can drop the last commits but never corrupts either file. A commit checkpoints the WAL into the database once it holds 16,000 pages (about 64 MB), and the WAL file is cut back to 128 MB after a checkpoint restarts it. The manager's connection to `engine.db` is in autocommit, so no write lock outlives a statement; the process running a task writes its `task_state` rows in order from one thread with its own connection, off the event loop ([Processes](../concepts/processes.md#durable-states)). The engine's own reads never hold a checkpoint back; an outside reader that keeps a transaction open (a `sqlite3` shell, a backup) makes the WAL grow until it ends.
 

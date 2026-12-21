@@ -9,10 +9,14 @@ from typing_extensions import (
   TypeAlias,
   TypeVar,
   cast,
+  get_args,
   overload,
 )
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cache
+
+import pydantic
 
 if TYPE_CHECKING:
   from .process import Process
@@ -101,6 +105,29 @@ class State(Generic[T, OwnerT]):
   def __set_name__(self, owner: 'type[Process[Any]]', name: str):
     self.owner = owner
     self.name = name
+
+  @cache
+  def json_adapter(self) -> pydantic.TypeAdapter[T]:
+    """JSON codec and validator of the declared type `T`, `State[T](...)`, for durable States.
+
+    Raises:
+      TypeError: naming the State, if `T` is missing, has type variables or isn't
+        JSON-serializable.
+    """
+    args = get_args(getattr(self, '__orig_class__', None))
+    if (
+      args
+      and not isinstance(args[0], TypeVar)
+      and not getattr(args[0], '__parameters__', ())
+    ):
+      try:
+        return pydantic.TypeAdapter[T](args[0])
+      except pydantic.PydanticSchemaGenerationError:
+        pass
+    raise TypeError(
+      f'durable State {self.owner.__name__}.{self.name} needs its type: '
+      'State[T](default, durable=True), with T JSON-serializable and without type variables'
+    )
 
   @overload
   def __get__(

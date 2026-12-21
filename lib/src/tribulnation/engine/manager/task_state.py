@@ -1,8 +1,7 @@
-"""Durable State values in the engine database's `task_state` table (docs: concepts/processes.md#durable-states)."""
+"""Durable States in the engine database's `task_state` table (docs: concepts/processes.md#durable-states)."""
 
 from concurrent.futures import Future, InvalidStateError
 from contextlib import suppress
-from datetime import datetime, timezone
 from pathlib import Path
 import asyncio
 import logging
@@ -17,10 +16,8 @@ logger = logging.getLogger(__name__)
 BUSY_TIMEOUT = 60.0
 """Seconds a write waits for the database's write lock before it's dropped; also how long `close()` waits for the queue."""
 
-UPSERT = """INSERT INTO task_state (process, task_id, name, value, updated_at)
-  VALUES (?, ?, ?, ?, ?)
-  ON CONFLICT (process, task_id, name) DO UPDATE SET
-    value = excluded.value, updated_at = excluded.updated_at"""
+UPSERT = """INSERT INTO task_state (process, task_id, name, value) VALUES (?, ?, ?, ?)
+  ON CONFLICT (process, task_id, name) DO UPDATE SET value = excluded.value"""
 DELETE = 'DELETE FROM task_state WHERE process=? AND task_id=? AND name=?'
 
 Write = tuple[str, tuple[str, ...]]
@@ -28,7 +25,7 @@ Write = tuple[str, tuple[str, ...]]
 
 
 class TaskStates:
-  """The durable State values of the tasks a process runs, by `(process, id, name)`.
+  """The durable States of the tasks a process runs, by `(process, id, name)`.
 
   The manager or worker that runs a task writes its rows. A write is queued
   and returns at once; one thread applies the queue in order, on its own
@@ -64,32 +61,22 @@ class TaskStates:
 
   def __setitem__(self, key: StateKey, value: str, /):
     """Queue storing a value."""
-    self.queue.put((UPSERT, (*key, value, datetime.now(timezone.utc).isoformat())))
+    self.queue.put((UPSERT, (*key, value)))
 
   def __delitem__(self, key: StateKey, /):
     """Queue removing a stored value."""
     self.queue.put((DELETE, key))
 
   async def flush(self):
-    """Return once every write queued before the call is applied, or dropped on an error."""
-    if not self.thread.is_alive():
-      return
+    """Return once every write queued before the call is applied, or dropped on an error; not after `close()`."""
     marker = Future[None]()
     self.queue.put(marker)
     await asyncio.wrap_future(marker)
 
   def close(self):
     """Apply the queued writes, waiting up to `BUSY_TIMEOUT`, stop the writer thread and close the connections."""
-    if self.thread.is_alive():
-      self.queue.put(None)
-      self.thread.join(BUSY_TIMEOUT)
-      if self.thread.is_alive():
-        logger.error(
-          'durable State writer still busy at close: about %d queued writes lost',
-          self.queue.qsize(),
-        )
-        self.db.close()
-        return
+    self.queue.put(None)
+    self.thread.join(BUSY_TIMEOUT)
     self.writer.close()
     self.db.close()
 

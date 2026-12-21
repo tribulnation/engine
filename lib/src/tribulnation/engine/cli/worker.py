@@ -103,9 +103,9 @@ async def _run_worker(
       async with tuned_gc(cfg, before_tasks=True):
         await worker.run(coordinator)
     finally:
+      durable.close()  # first: a failing gateway exit mustn't skip it
       if sdk is not None:
         await sdk.__aexit__(None, None, None)
-      durable.close()
       if worker.runtime is not None:
         exit_if_stuck(worker.runtime)
 

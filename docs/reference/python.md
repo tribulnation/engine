@@ -34,7 +34,7 @@ async def main():
 asyncio.run(main())
 ```
 
-`Runtime` has the same control methods as `self.tasks` (`start`, `stop`, `restart`, `get`, `list`), which take process classes, plus `register`, `wait` and `shutdown`. `start` registers the process and its requirements itself, and also accepts raw params as a mapping. Leaving the `async with` block stops every task, dependents first. `Coordinator` offers the same interface over worker processes.
+`Runtime` has the same control methods as `self.tasks` (`start`, `stop`, `restart`, `get`, `list`), which take process classes, plus `register`, `wait` and `shutdown`. `start` registers the process and its requirements itself, and also accepts raw params as a mapping. Leaving the `async with` block stops every task, dependents first. Durable States keep their values in memory here, for the runtime's lifetime ([Durable States](../concepts/processes.md#durable-states)). `Coordinator` offers the same interface over worker processes.
 
 ## Controlling a running engine
 

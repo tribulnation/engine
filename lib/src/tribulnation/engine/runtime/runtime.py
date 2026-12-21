@@ -24,8 +24,8 @@ from tribulnation.engine.process import (
 )
 
 from .binding import LocalBinding
-from .cells import attempt_cells
-from .durable import DurableValues, MemoryValues
+from .cells import DurableCell, attempt_cells
+from .durable import DurableStates, MemoryStates
 from .streams import LocalPublisher
 from .control import Action, LocalTasks, coerce_params
 from .events import Events, Tap
@@ -64,10 +64,10 @@ class Runtime:
   log_level: int = logging.INFO
   """Level of the loggers the runtime owns: every process's `self.log`, and
   `tribulnation.engine`. Root and other loggers keep the app's configuration."""
-  durable: DurableValues = field(default_factory=MemoryValues)
+  durable: DurableStates = field(default_factory=MemoryStates)
   """Where durable States keep their values (docs: concepts/processes.md#durable-states):
-  the engine database in the manager and workers, memory otherwise, e.g. in
-  the simulator."""
+  memory by default, for the runtime's lifetime (e.g. in the simulator);
+  `TaskStates` on `engine.db` under `tn engine run`."""
   processes: dict[str, type[Process[Any]]] = field(default_factory=dict)
   tasks: dict[Key, Task] = field(default_factory=dict)
   events: Events = field(default_factory=Events)
@@ -384,8 +384,11 @@ class Runtime:
     self.graph.ended(attempt)
 
   def released(self, attempt: Attempt, /):
-    """Cleanup ended: release the attempt's own requirements and subscribers."""
+    """Cleanup ended: release the attempt's own requirements and subscribers, and stop storing its durable States."""
     self.graph.release(attempt)
+    for cell in attempt.cells.values():
+      if isinstance(cell, DurableCell):
+        cell.released = True
     if not attempt.task.replica:
       metrics_registry.end(key_str(attempt.task.key))
     error = Unavailable(f'{attempt.label} ended')
