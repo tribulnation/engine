@@ -1,6 +1,6 @@
 """The attempt loop of one task: readiness, run, cleanup, restart (docs: internals/task-lifecycle.md#running-and-ending)."""
 
-from typing_extensions import TYPE_CHECKING, Any
+from typing_extensions import TYPE_CHECKING
 import asyncio
 import logging
 import traceback
