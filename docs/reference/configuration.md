@@ -96,30 +96,16 @@ host = "127.0.0.1"
 port = 3122
 ```
 
-Run `tn engine start` normally. Its gateway prints the wallet-login URL; forward
-port 3122 over SSH from your laptop and open it in a browser with your owner wallet.
-Authorize the One-Click key and create the API key in EVEDEX before setup. Existing
-`private_key` accounts keep their existing behavior. Browser mode never falls back to
-the owner key.
+The gateway prints the wallet-login URL. The listener only answers requests for its
+own origin, `http://127.0.0.1:3122` by default: forward the same local port
+(`ssh -N -L 3122:127.0.0.1:3122 user@your-vm`) and open the printed URL as is. Another
+local port, or `localhost` in place of `127.0.0.1`, gets `403 Unexpected login origin`.
 
-The listener only answers requests for its own origin, `http://127.0.0.1:3122` by
-default. Forward the same local port (`ssh -N -L 3122:127.0.0.1:3122 user@your-vm`)
-and open the printed URL as is: another local port, or `localhost` in place of
-`127.0.0.1`, gets `403 Unexpected login origin`.
+`session_file` is required with `login = "browser"`; the engine refuses the account
+without it. Keep it private, on persistent storage and outside any repository that
+holds `engine.toml`; a relative path is relative to `engine.toml`, and `~` is expanded.
 
-`session_file` is where the gateway keeps the session. Put it outside any repository
-that holds `engine.toml`, as in the example; a relative path is relative to
-`engine.toml`, and `~` is expanded. It must be private and on persistent storage. Two
-engines on one host whose accounts share an id need their own `session_file`.
-
-`session_file` is required with `login = "browser"`: the engine, and any other tool
-that reads the same `engine.toml` (such as `tn strats report`), refuses the account without it.
-
-`[auth.browser]` is checked by the SDK's rules when the config loads, so `tn engine
-start` stops on a bad port or on a non-loopback `host` without an HTTPS `public_url`.
-This listener belongs to the gateway and is separate from the manager/dashboard
-port. Session refresh, re-login links, HTTPS proxy setup, supported wallets and
-stream-recovery limits are in the [SDK gateway guide](https://github.com/tribulnation/sdk/blob/main/docs/gateway.md#evedex-browser-login).
+Setup, session refresh, HTTPS proxies and supported wallets are in the [SDK gateway guide](https://github.com/tribulnation/sdk/blob/main/docs/gateway.md#evedex-browser-login).
 
 ## Logging
 

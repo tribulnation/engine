@@ -232,32 +232,10 @@ def workers_socket(gateway: str, /) -> str:
   return str(path.with_name(f'{path.stem}-workers{path.suffix}'))
 
 
-class BrowserAuthConfig(ConfigModel):
-  """The SDK gateway's optional wallet-login listener, independent of the dashboard.
-
-  Only the field types are checked here; the SDK's `BrowserConfig` holds the rules
-  (port range, loopback or HTTPS `public_url`) and runs when the config loads."""
-
-  host: str = '127.0.0.1'
-  """Listener bind host; non-loopback binds require an HTTPS public_url."""
-  port: int = 3122
-  """Browser login port, forwarded over SSH for a VM."""
-  public_url: str | None = None
-  """Explicit HTTPS browser origin when a reverse proxy fronts the listener."""
-
-  def resolved(self) -> BrowserConfig:
-    """The SDK's listener config, validated by the SDK's rules.
-
-    Raises:
-      ValueError: the SDK rejects the settings.
-    """
-    return BrowserConfig(host=self.host, port=self.port, public_url=self.public_url)
-
-
 class AuthConfig(ConfigModel):
   """Gateway authentication configuration; listeners start only for opted-in accounts."""
 
-  browser: BrowserAuthConfig = BrowserAuthConfig()
+  browser: BrowserConfig = BrowserConfig()
   """Shared [auth.browser] settings passed to the SDK gateway."""
 
 
@@ -320,5 +298,4 @@ class EngineConfig(ConfigModel):
 
     cfg = cls.model_validate(data)
     cfg.accounts = configured_accounts(cfg.accounts, p.parent)
-    cfg.auth.browser.resolved()
     return cfg

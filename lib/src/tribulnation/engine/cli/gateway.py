@@ -62,7 +62,7 @@ def gateway(
   sdk = MarketSDK(accounts=cfg.accounts)
   run_configured(
     lambda: serve_instrumented(
-      run_gateway(path, sdk, browser=cfg.auth.browser.resolved()), daemon=cfg.daemon
+      run_gateway(path, sdk, browser=cfg.auth.browser), daemon=cfg.daemon
     ),
     cfg,
   )
