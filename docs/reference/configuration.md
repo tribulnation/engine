@@ -51,6 +51,7 @@ levels = { "tribulnation.dydx" = "INFO" }
 | `[daemon.gc]` | [GC tuning](../concepts/metrics.md#tuning-the-loop) | the manager, the gateway, workers |
 | `[daemon.stacks]` | the apply timeout, the reconcile interval, [re-apply on start](../concepts/stacks.md#engine-restarts) | the manager |
 | `[daemon.metrics]` | on or off, storage tiers, `max_series` ([storage](../concepts/metrics.md#storage)) | the manager, workers |
+| `[auth.browser]` | the gateway's [EVEDEX wallet-login](#evedex-wallet-login) listener: host, port, `public_url` | the gateway; checked when any process loads the file |
 | `[accounts.*]` | one SDK account per venue | the gateway; the manager, for its market picker |
 | `[[tasks]]` | tasks started at startup, as actor `config` | the manager, `tn engine check` |
 | `[logging]` | log levels of other loggers | every engine process |
@@ -98,8 +99,8 @@ port = 3122
 Run `tn engine start` normally. Its gateway prints the wallet-login URL; forward
 port 3122 over SSH from your laptop and open it in a browser with your owner wallet.
 Authorize the One-Click key and create the API key in EVEDEX before setup. Existing
-`private_key` accounts keep their existing behavior. Browser mode requires compatible
-SDK and typed-evedex builds, and never falls back to the owner key.
+`private_key` accounts keep their existing behavior. Browser mode never falls back to
+the owner key.
 
 The listener only answers requests for its own origin, `http://127.0.0.1:3122` by
 default. Forward the same local port (`ssh -N -L 3122:127.0.0.1:3122 user@your-vm`)
@@ -117,19 +118,11 @@ when `XDG_STATE_HOME` is not set). Only the engine applies that default: other t
 that read the same `engine.toml`, such as `tn strats report`, need `session_file` set
 explicitly, so keep it in the file.
 
-Gateway refresh is automatic after the account is acquired, and restarts reuse the
-saved refresh token. When EVEDEX rejects the session (it expired or was revoked), the
-gateway removes the file and prints a new login link in its log, also when it started
-from a saved session. Network errors and outages are retried and keep the file.
-Refresh retains the broad permissions of an owner session.
-
 `[auth.browser]` is checked by the SDK's rules when the config loads, so `tn engine
 start` stops on a bad port or on a non-loopback `host` without an HTTPS `public_url`.
 This listener belongs to the gateway and is separate from the manager/dashboard
-port. Full setup, HTTPS proxy configuration, supported wallets and stream-recovery
-limits are in the [SDK gateway guide](https://github.com/tribulnation/sdk/blob/main/docs/gateway.md#evedex-browser-login).
-The consumer still owns fill-history reconciliation after a broken stream; authentication
-alone is not evidence that a strategy may resume safely.
+port. Session refresh, re-login links, HTTPS proxy setup, supported wallets and
+stream-recovery limits are in the [SDK gateway guide](https://github.com/tribulnation/sdk/blob/main/docs/gateway.md#evedex-browser-login).
 
 ## Logging
 

@@ -17,6 +17,3 @@ dist/
 
 # Databases written by running a tutorial step in place
 docs/tutorial/src/**/engine*.db*
-
-# Private renewable browser sessions and their process leases
-.state/

@@ -2,17 +2,16 @@
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing_extensions import TYPE_CHECKING, Literal, get_args
+from typing_extensions import Literal, get_args
 import os
 import tomllib
 import pydantic
 
 from tribulnation.sdk import Account
+from tribulnation.sdk.gateway.config import BrowserConfig
+from tribulnation.sdk.impl.accounts import configured_accounts
 
 from tribulnation.engine.event_loop import EventLoop
-
-if TYPE_CHECKING:
-  from tribulnation.sdk.gateway.config import BrowserConfig
 
 
 class ConfigModel(pydantic.BaseModel):
@@ -246,14 +245,12 @@ class BrowserAuthConfig(ConfigModel):
   public_url: str | None = None
   """Explicit HTTPS browser origin when a reverse proxy fronts the listener."""
 
-  def resolved(self) -> 'BrowserConfig':
+  def resolved(self) -> BrowserConfig:
     """The SDK's listener config, validated by the SDK's rules.
 
     Raises:
       ValueError: the SDK rejects the settings.
     """
-    from tribulnation.sdk.gateway.config import BrowserConfig
-
     return BrowserConfig(host=self.host, port=self.port, public_url=self.public_url)
 
 
@@ -333,13 +330,6 @@ class EngineConfig(ConfigModel):
   def processes(self) -> list[str]:
     return self.engine.processes
 
-  @property
-  def browser_login(self) -> bool:
-    """Whether an account signs in through the gateway's wallet-login listener."""
-    return any(
-      getattr(acc, 'login', None) == 'browser' for acc in self.accounts.values()
-    )
-
   @classmethod
   def load(cls, path: Path | str = 'engine.toml') -> 'EngineConfig':
     """Load from a TOML file. Returns defaults silently if the file is absent."""
@@ -349,23 +339,12 @@ class EngineConfig(ConfigModel):
     with open(p, 'rb') as f:
       data = tomllib.load(f)
 
-    accounts = data.get('accounts', {})
-    browser_requested = any(acc.get('login') == 'browser' for acc in accounts.values())
-    if browser_requested:
-      try:
-        from tribulnation.sdk.impl.accounts import configured_accounts
-      except ImportError:
-        raise ValueError(
-          'Browser login requires an SDK build with EVEDEX browser-session support'
-        ) from None
+    accounts = data.get('accounts')
+    if isinstance(accounts, dict):  # anything else fails validation below
       for id, acc in accounts.items():
-        if acc.get('login') == 'browser' and 'session_file' not in acc:
-          acc['session_file'] = str(default_session_file(id))
-      cfg = cls.model_validate(data)
-      cfg.accounts = configured_accounts(cfg.accounts, p.parent)
-      cfg.auth.browser.resolved()
-    else:
-      cfg = cls.model_validate(data)
-      for acc in cfg.accounts.values():
-        acc.verify_env_vars()
+        if isinstance(acc, dict) and acc.get('login') == 'browser':
+          acc.setdefault('session_file', str(default_session_file(id)))
+    cfg = cls.model_validate(data)
+    cfg.accounts = configured_accounts(cfg.accounts, p.parent)
+    cfg.auth.browser.resolved()
     return cfg

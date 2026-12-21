@@ -1,19 +1,23 @@
-"""Engine delegates wallet setup to the SDK's shared gateway implementation."""
+"""Engine passes EVEDEX browser login through to the SDK gateway."""
 
 from pathlib import Path
+import asyncio
 import importlib
 
+import pydantic
 import pytest
 
 from tribulnation.engine.config import EngineConfig, default_session_file
+from tribulnation.sdk.gateway import server
+
+# The module, not the `gateway` command the `cli` package re-exports under its name.
+cli = importlib.import_module('tribulnation.engine.cli.gateway')
 
 
-def test_engine_config_and_gateway_forward_browser_settings(
-  tmp_path: Path, monkeypatch
+def test_gateway_forwards_browser_settings(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """Engine and standalone gateway resolve the same account and listener options."""
-  cli = importlib.import_module('tribulnation.engine.cli.gateway')
-  server = importlib.import_module('tribulnation.sdk.gateway.server')
+  """The gateway gets the account and the [auth.browser] listener from engine.toml."""
   config = tmp_path / 'engine.toml'
   config.write_text("""[accounts.example]
 venue = "evedex"
@@ -31,19 +35,21 @@ port = 4132
 
   async def gateway(path, sdk, *, browser):
     """Record configuration without creating a real listener or venue."""
-    seen.append((path, sdk.accounts, browser.port))
-
-  def configured(create, config):
-    """Run the gateway coroutine on a single test loop."""
-    import asyncio
-
-    asyncio.run(create())
+    seen.append((sdk.accounts, browser.port))
 
   monkeypatch.setattr(server, 'run_gateway', gateway)
-  monkeypatch.setattr(cli, 'run_configured', configured)
+  monkeypatch.setattr(cli, 'run_configured', lambda create, _: asyncio.run(create()))
   cli.gateway(socket=str(tmp_path / 'gateway.sock'), config=config, verbose=0)
-  assert seen[0][2] == 4132
-  assert seen[0][1]['example'].login == 'browser'
+  assert seen[0][1] == 4132
+  assert seen[0][0]['example'].login == 'browser'
+
+
+def test_malformed_accounts_fail_validation(tmp_path: Path):
+  """A non-table `accounts` is a validation error, as before browser login."""
+  config = tmp_path / 'engine.toml'
+  config.write_text('accounts = "x"\n')
+  with pytest.raises(pydantic.ValidationError):
+    EngineConfig.load(config)
 
 
 ACCOUNT = """[accounts.example]
@@ -55,7 +61,9 @@ api_key = "TEST_API_KEY"
 """
 
 
-def test_default_session_file_is_in_the_user_state_dir(tmp_path: Path, monkeypatch):
+def test_default_session_file_is_in_the_user_state_dir(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
   """Without session_file the session lives in the state dir, not next to engine.toml."""
   monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
   config = tmp_path / 'repo' / 'engine.toml'
@@ -67,7 +75,9 @@ def test_default_session_file_is_in_the_user_state_dir(tmp_path: Path, monkeypat
   assert not path.is_relative_to(config.parent)
 
 
-def test_documented_session_file_expands_home(tmp_path: Path, monkeypatch):
+def test_documented_session_file_expands_home(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
   """The docs example's `~/.local/state/...` session_file resolves under $HOME."""
   monkeypatch.setenv('HOME', str(tmp_path))
   config = tmp_path / 'repo' / 'engine.toml'
@@ -84,7 +94,9 @@ def test_documented_session_file_expands_home(tmp_path: Path, monkeypatch):
   assert path == tmp_path / '.local/state/tribulnation/engine/evedex-session.json'
 
 
-def test_default_session_file_without_xdg_state_home(tmp_path: Path, monkeypatch):
+def test_default_session_file_without_xdg_state_home(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
   """A missing or relative XDG_STATE_HOME falls back to ~/.local/state."""
   monkeypatch.setenv('XDG_STATE_HOME', 'relative')
   monkeypatch.setenv('HOME', str(tmp_path))
