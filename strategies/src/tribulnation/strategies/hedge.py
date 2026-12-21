@@ -168,17 +168,17 @@ class Hedged(Process[P]):
     return rules.trunc_price(edged) if self.sign > 0 else rules.ceil_price(edged)
 
   async def shutdown(self, reason: StopReason):
-    if hasattr(self, 'live'):  # setup finished
-      # Cancel twice: a quote still on its way when the loops stopped lands in between.
-      await self.market.cancel_open_orders()
-      await asyncio.sleep(0.5)
-      await self.market.cancel_open_orders()
-      a, b = await asyncio.gather(self.market.position(), self.hedge.position())
-      if a.size + b.size:
-        self.log.error(
-          'stopped with %s on %s against %s on %s: hedge the rest by hand',
-          a.size,
-          self.market.id,
-          b.size,
-          self.hedge.id,
-        )
+    """Cancel the quote and log any leg left unhedged."""
+    # Cancel twice: a quote still on its way when the loops stopped lands in between.
+    await self.market.cancel_open_orders()
+    await asyncio.sleep(0.5)
+    await self.market.cancel_open_orders()
+    a, b = await asyncio.gather(self.market.position(), self.hedge.position())
+    if a.size + b.size:
+      self.log.error(
+        'stopped with %s on %s against %s on %s: hedge the rest by hand',
+        a.size,
+        self.market.id,
+        b.size,
+        self.hedge.id,
+      )
