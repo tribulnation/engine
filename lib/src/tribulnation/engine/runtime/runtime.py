@@ -200,13 +200,14 @@ class Runtime:
     key = Key(process.name, id)
     task = self.tasks.get(key)
     current_params = None if task is None else task.params
+    new_params = coerce_params(process, current_params if params is None else params)
     if task is not None and task.active:
+      self.graph.plan(process, key, resolve_targets(process, id, new_params))
       self.graph.reserved.add(key)
       try:
         await stop_task(self, task, 'requested')
       finally:
         self.graph.reserved.discard(key)
-    new_params = current_params if params is None else params
     return self.launch(process, id, new_params, actor=actor, action='restart')
 
   def get(

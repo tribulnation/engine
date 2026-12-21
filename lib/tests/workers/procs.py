@@ -166,6 +166,20 @@ class Follower(Process[BaseParams]):
       await asyncio.sleep(0.01)
 
 
+class KeyedParams(BaseParams):
+  market: str = 'a'
+
+
+class Keyed(Process[KeyedParams]):
+  """Keyed by its market."""
+
+  def task_id(self) -> str | None:
+    return self.params.market
+
+  async def run(self):
+    await asyncio.Event().wait()
+
+
 class Announcer(Process[BaseParams]):
   """Publishes on a shown and a hidden Stream, including an event that can't be pickled."""
 

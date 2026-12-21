@@ -8,15 +8,16 @@ import signal
 import sys
 import tempfile
 
+import pydantic
 import pytest
 import pytest_asyncio
 
 from tribulnation.engine.cli.command import engine_command
-from tribulnation.engine.process import PlacementConflict, TaskInfo
+from tribulnation.engine.process import PlacementConflict, TaskIdMismatch, TaskInfo
 from tribulnation.engine.runtime import Key, LogEntry, StreamUpdate
 from tribulnation.engine.workers import Coordinator
 
-from procs import Announcer, Beside, Far, Follower, Near, Source, Spawner
+from procs import Announcer, Beside, Far, Follower, Keyed, Near, Source, Spawner
 
 pytestmark = pytest.mark.asyncio
 
@@ -129,6 +130,28 @@ async def test_dependency_loss_and_recovery_across_workers(engine: Coordinator):
   assert 'dependency lost: source (source/shared)' in far
   assert 'cleanup dependency' in far
   assert engine.tasks[Key('source', 'shared')].worker == 0
+
+
+async def test_restart_with_invalid_params_leaves_the_task_running(
+  engine: Coordinator,
+):
+  await engine.start(Source, 'a')
+  await until(lambda: value(engine, 'source', 'a', 'ready'))
+  with pytest.raises(pydantic.ValidationError):
+    await engine.restart(Source, 'a', {'unknown': 1})
+  task = engine.tasks[Key('source', 'a')]
+  assert task.status == 'running' and task.attempts == 1
+
+
+async def test_restart_under_another_id_leaves_the_task_running(
+  engine: Coordinator,
+):
+  await engine.start(Keyed, 'a')
+  await until(lambda: status(engine, 'keyed', 'a') == 'running')
+  with pytest.raises(TaskIdMismatch):
+    await engine.restart(Keyed, 'a', {'market': 'b'})
+  task = engine.tasks[Key('keyed', 'a')]
+  assert task.status == 'running' and task.attempts == 1
 
 
 async def test_optional_requirement_follows_restarts_across_workers(

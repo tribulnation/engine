@@ -200,6 +200,19 @@ async def test_restart_resets_with_new_params(runtime: Runtime, until: Until):
   ]
 
 
+async def test_restart_with_invalid_params_leaves_the_task_running(
+  runtime: Runtime, until: Until
+):
+  await runtime.start(Worker, 'a')
+  await until(lambda: events == ['run count=1'])
+  with pytest.raises(pydantic.ValidationError):
+    await runtime.restart(Worker, 'a', {'block': [1]})
+  info = runtime.get(Worker, 'a')
+  assert info is not None and info.status == 'running'
+  assert info.params == Worker.Params()
+  assert events == ['run count=1']
+
+
 class LabelParams(BaseParams):
   label: str
 
