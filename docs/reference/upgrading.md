@@ -15,7 +15,11 @@ What changes when you move an engine project or database from an older release.
 
 ## From 0.15.0
 
-Upgrading to the next release needs no database change.
+Upgrading to 0.15.1 needs no database change.
+
+New:
+
+1. **EVEDEX browser login:** an EVEDEX account with `login = "browser"` and a `session_file` signs in through the SDK gateway's wallet-login listener, set in `[auth.browser]`; the owner key stays in the wallet. Accounts with `private_key` are unchanged ([Configuration](configuration.md#evedex-wallet-login)).
 
 Changed:
 
