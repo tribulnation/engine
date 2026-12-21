@@ -34,6 +34,11 @@ STOP_DEADLINE = 30.0
 log = logging.getLogger(__name__)
 
 
+def sim_db(config: Path, /) -> Path:
+  """The sim's database: beside its config, `<name>.sim.toml` and `<name>.toml` both keep `<name>.sim.db`; `[daemon] db` is never used."""
+  return config.with_name(f'{config.stem.removesuffix(".sim")}.sim.db')
+
+
 class Restarted(TypedDict):
   """A new generation started (the editor's `RestartData`)."""
 
@@ -207,7 +212,7 @@ class SimSession:
     )
     manager = Manager(
       runtime=runtime,
-      store=Store(config.daemon.db),
+      store=Store(sim_db(self.config)),
       config=config,
       root=Path(self.config).resolve().parent,
     )

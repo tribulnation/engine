@@ -134,4 +134,5 @@ async def test_cli_serves_the_manager_on_the_sim(path: Path):
   from tribulnation.engine.cli.sim import serve_sim
 
   await serve_sim(path, host='127.0.0.1', port=0, duration=2.0)
-  assert (path.parent / 'engine.db').exists()
+  assert (path.parent / 'engine.sim.db').exists()
+  assert not (path.parent / 'engine.db').exists()

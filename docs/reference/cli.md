@@ -121,7 +121,7 @@ It prints one line per finding and one `colocated:` line per colocation group, t
 
 ## Rehearsing on the simulator
 
-`tn engine sim` runs the manager, the dashboard and the configured tasks over `SimMarkets`, a simulated venue behind the SDK's market interface, with no gateway and no real orders. Processes use it as `self.sdk` unchanged. It reads `engine.sim.toml` by default, an `engine.toml` with a `[sim]` table; `-d SECONDS` stops it after a while.
+`tn engine sim` runs the manager, the dashboard and the configured tasks over `SimMarkets`, a simulated venue behind the SDK's market interface, with no gateway and no real orders. Processes use it as `self.sdk` unchanged. It reads `engine.sim.toml` by default, an `engine.toml` with a `[sim]` table; `-d SECONDS` stops it after a while. It keeps its tasks and logs in its own database beside the config, `<name>.sim.db` for `<name>.sim.toml` or `<name>.toml` (`engine.sim.db` for both defaults), and ignores `[daemon] db`, so a sim never writes into a live manager's `engine.db`.
 
 ```toml
 [sim]

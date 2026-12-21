@@ -13,6 +13,14 @@
 
 What changes when you move an engine project or database from an older release.
 
+## From 0.15.0
+
+Upgrading to the next release needs no database change.
+
+Changed:
+
+1. **The sim keeps its own database:** `tn engine sim` stores its tasks, logs and metrics in `<config stem>.sim.db` beside its config (`engine.sim.db` for `engine.sim.toml` or `engine.toml`) and ignores `[daemon] db`, so it never writes into a live manager's `engine.db`. A previous sim run's tasks and logs in the old file are not carried over ([CLI](cli.md#rehearsing-on-the-simulator)).
+
 ## From 0.14.3
 
 Upgrading to 0.15.0 needs tribulnation-sdk 5 and the 5.0 releases of the venue packages you use, installed together (`pip install -U tribulnation-engine` pulls in the SDK and its dydx and hyperliquid packages; upgrade any other venue package in the same command). The built-in strategies move with it: tribulnation-strategies 0.2.0 requires engine 0.15, and the engine's `strategies` extra requires strategies 0.2. No database change.

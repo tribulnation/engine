@@ -69,7 +69,7 @@ tn engine schema -o engine.schema.json
 
 Unknown keys are ignored at load. `tn engine check` warns about each one (W014).
 
-The defaults are the API on `localhost:3121`, the gateway on `/tmp/engine-gateway.sock`, no workers, the `asyncio` loop, the store in `engine.db` and a log queue of 50,000 records. Command-line options such as `--port` and `--workers` override `[daemon]`.
+The defaults are the API on `localhost:3121`, the gateway on `/tmp/engine-gateway.sock`, no workers, the `asyncio` loop, the store in `engine.db` (`tn engine sim` ignores `db` and keeps [its own](cli.md#rehearsing-on-the-simulator)) and a log queue of 50,000 records. Command-line options such as `--port` and `--workers` override `[daemon]`.
 
 A few rules apply across sections:
 

@@ -1,6 +1,6 @@
 """CLI command: `engine sim`, the task manager and dashboard in-process over the simulated venue."""
 
-from typing_extensions import TYPE_CHECKING, Annotated
+from typing_extensions import Annotated
 from pathlib import Path
 import asyncio
 import logging
@@ -9,9 +9,6 @@ import signal
 import typer
 
 from .manager import apply_log_levels, show_diagnostics
-
-if TYPE_CHECKING:
-  from tribulnation.engine.config import EngineConfig
 
 _FMT = '%(asctime)s  %(name)-40s  %(message)s'
 _DATEFMT = '%H:%M:%S'
@@ -97,12 +94,11 @@ async def serve_sim(
   async with instrumented(
     interval=diagnostics.interval, lag_interval=diagnostics.lag_interval
   ):
-    await run_session(config, cfg, bind_host, bind_port, duration)
+    await run_session(config, bind_host, bind_port, duration)
 
 
 async def run_session(
   config: Path,
-  cfg: 'EngineConfig',
   bind_host: str,
   bind_port: int,
   duration: float | None,
@@ -111,7 +107,7 @@ async def run_session(
   import uvicorn
 
   from tribulnation.engine.manager.server import Server
-  from tribulnation.engine.sim.session import SimSession
+  from tribulnation.engine.sim.session import SimSession, sim_db
 
   session = SimSession(config)
   await session.open()
@@ -120,7 +116,7 @@ async def run_session(
     venue = session.venue
     markets = ', '.join(venue.market_ids) if venue is not None else ''
     print(
-      f'Sim manager  http://{bind_host}:{bind_port}  db={cfg.daemon.db}  '
+      f'Sim manager  http://{bind_host}:{bind_port}  db={sim_db(config)}  '
       f'markets={markets}',
       flush=True,
     )
