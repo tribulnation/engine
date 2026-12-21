@@ -16,10 +16,10 @@
 > `hedged-taker` enters or exits a funding-arbitrage pair between two perp markets of the same asset. It takes one market while its price beats the other's by an edge, and hedges each fill on the other market.
 
 ```bash
-# Build a 5000 USD long on hl::BTC, short on lighter::BTC, while hl is at least 10 bps cheaper
-tn engine task start hedged-taker btc -p market=hl::BTC -p hedge=lighter::BTC -p side=buy -p size=5000 -p slice=500 -p edge_bps=10
+# Build a long on hl::BTC worth 5000 in its quote currency, short on lighter::BTC, while hl is at least 10 bps cheaper
+tn engine task start hedged-taker btc -p market=hl::BTC -p hedge=lighter::BTC -p side=buy -p max_notional=5000 -p order_notional=500 -p edge_bps=10
 # Later, sell it back to flat while hl is at least 5 bps dearer
-tn engine task start hedged-taker btc-exit -p market=hl::BTC -p hedge=lighter::BTC -p side=sell -p size=0 -p slice=500 -p edge_bps=5
+tn engine task start hedged-taker btc-exit -p market=hl::BTC -p hedge=lighter::BTC -p side=sell -p max_notional=0 -p order_notional=500 -p edge_bps=5
 ```
 
 > [!IMPORTANT]
@@ -35,10 +35,10 @@ tn engine task start hedged-taker btc-exit -p market=hl::BTC -p hedge=lighter::B
 | `market` | required | Market it takes on |
 | `hedge` | required | Market where each fill on `market` is hedged, with `MARKET` orders |
 | `side` | required | `buy` or `sell` on `market` |
-| `size` | required | Position on `market` to stop at, as notional in `side`'s direction, in quote at the current price |
-| `slice` | required | Notional of each order, in quote |
+| `max_notional` | required | Position on `market` to stop at, as notional in `side`'s direction at the current price, in `market`'s quote currency |
+| `order_notional` | required | Notional of each order, in `market`'s quote currency |
 | `edge_bps` | `10` | Take only at prices this far better than `hedge`'s best price, in basis points |
-| `slippage` | `0.005` | Worst hedge price, as a fraction beyond `hedge`'s best price (`0.005` is 0.5%) |
+| `slippage_bps` | `50` | Worst hedge price, in basis points beyond `hedge`'s best price (`50` is 0.5%) |
 | `max_margin_ratio` | `0.5` | Pause while either venue's maintenance margin is above this share of its equity (`1` is liquidation) |
 
 The edge is gross: set `edge_bps` above the taker fees of both legs plus what you want to earn.
@@ -53,15 +53,15 @@ The edge is gross: set `edge_bps` above the taker fees of both legs plus what yo
 ## How it behaves
 
 1. Every second it reads both books. Buying, it sends a `MARKET` buy on `market` with a worst price `edge_bps` under `hedge`'s best bid, if `market`'s best ask is at or under it; selling mirrors this. A `MARKET` order never rests and never fills worse than its price, so every fill keeps the edge.
-2. Each order is `slice` worth, cut to what is left of `size` and to the [margin limits](#margin). `size` is a target position: buying with `size = 5000` stops once the long on `market` is worth 5000. The position is read from the venue at start, so a restart, or a new task on the same markets, carries on from what the account holds and never trades `size` twice.
+2. Each order is `order_notional` worth, cut to what is left of `max_notional` and to the [margin limits](#margin). `max_notional` is a target position: buying with `max_notional = 5000` stops once the long on `market` is worth 5000. The position is read from the venue at start, so a restart, or a new task on the same markets, carries on from what the account holds and never trades `max_notional` twice.
 3. The order is confirmed: the call waits up to 5 seconds for its final fill, which goes straight to the hedger. No new order goes out while a fill is not hedged.
-4. Exits use the same strategy: the other `side`, with `size` the position to stop at. Selling with `size = 0` closes a long; with `size = 2000` it trims it to 2000.
+4. Exits use the same strategy: the other `side`, with `max_notional` the position to stop at. Selling with `max_notional = 0` closes a long; with `max_notional = 2000` it trims it to 2000.
 
 ## Hedging
 
 [`hedged-taker`](hedged_taker.md) and [`hedged-maker`](hedged_maker.md) hedge the same way, with the shared module `hedge.py`:
 
-1. **One order per hedge.** At start the unhedged quantity is what leaves the two positions unmatched. Each fill on `market` adds to it: the taker learns its fills from its own confirmed orders, the maker from the trades stream of `market`. The hedger trades it on `hedge` with one `MARKET` order at `hedge`'s best price plus `slippage`, confirmed within 5 seconds, and takes the final fill from the answer. Fills on `hedge` are only published, never counted again, so a hedge is never sent twice.
+1. **One order per hedge.** At start the unhedged quantity is what leaves the two positions unmatched. Each fill on `market` adds to it: the taker learns its fills from its own confirmed orders, the maker from the trades stream of `market`. The hedger trades it on `hedge` with one `MARKET` order at `hedge`'s best price plus `slippage_bps`, confirmed within 5 seconds, and takes the final fill from the answer. Fills on `hedge` are only published, never counted again, so a hedge is never sent twice.
 2. **Partial fills.** A hedge that fills part, or is rejected, leaves the rest; the hedger tries it again a second later, with a warning logged. What is left under `hedge`'s minimum order size waits for the next fill.
 3. **Unknown fills.** If an order's fill is still unknown after 5 seconds, the task logs an error, cancels the open orders on `market` and pauses: it neither opens nor hedges until restarted. Check both positions on the venues, then start the task again; it reads them afresh and hedges what is left. Other errors restart the task the same way after 5 seconds.
 4. **Stops.** Stopping the task cancels every open order on `market`, twice half a second apart for a quote that was on its way. If the two positions don't match then, it logs an error: start the task again to hedge the rest, or trade it by hand. A killed engine runs no cleanup, so the next start cancels what is left on `market` and hedges first.
@@ -70,7 +70,7 @@ Positions are matched one for one in base units, so both markets must use the sa
 
 ## Margin
 
-There is no collateral manager: `size` is the main control, and you keep the collateral on both venues yourself.
+There is no collateral manager: `max_notional` is the main control, and you keep the collateral on both venues yourself.
 
 1. **Room on both venues.** Each order is cut to the notional both venues can still open.
 2. **Safety pause.** Before each order it reads both venues' margin (cached for 2 seconds). While either venue's maintenance margin is above `max_margin_ratio` of its equity, it opens nothing and says why in `paused`. The same check applies to exits: raise `max_margin_ratio` to exit when margin is tight.
@@ -94,7 +94,7 @@ class HedgedTakerParams(HedgedParams):
 
 
 class HedgedTaker(Hedged[HedgedTakerParams], name='hedged-taker'):
-  """Take `slice` on `market` whenever its best price beats `hedge`'s by `edge_bps`, until the position reaches `size`; each fill is hedged on `hedge`."""
+  """Take `order_notional` on `market` whenever its best price beats `hedge`'s by `edge_bps`, until the position reaches `max_notional`; each fill is hedged on `hedge`."""
 
   Params = HedgedTakerParams
   restart = RestartPolicy(on='error', delay=5.0)
@@ -126,7 +126,7 @@ class HedgedTaker(Hedged[HedgedTakerParams], name='hedged-taker'):
 """Shared base of the hedged strategies: trade one perp market and hedge every fill on another.
 
 A task treats its two markets on the account as its own. It cancels the open orders on
-`market` when it starts and stops, caps the position on `market` at `size`, and hedges
+`market` when it starts and stops, caps the position on `market` at `max_notional`, and hedges
 its fills on `hedge` with confirmed `MARKET` orders.
 """
 
@@ -157,12 +157,12 @@ class HedgedParams(BaseParams):
   """Market where each fill on `market` is hedged with a `MARKET` order."""
   side: Literal['buy', 'sell']
   """Side on `market`; the hedge takes the other side."""
-  size: Decimal
-  """Position on `market` to stop at, as notional in `side`'s direction, in quote at the current price."""
-  slice: Decimal
-  """Notional of each order, in quote."""
-  slippage: Decimal = Decimal('0.005')
-  """Worst hedge price, as a fraction beyond the hedge market's best price (0.005 is 0.5%)."""
+  max_notional: Decimal
+  """Position on `market` to stop at, as notional in `side`'s direction at the current price, in `market`'s quote currency."""
+  order_notional: Decimal
+  """Notional of each order, in `market`'s quote currency."""
+  slippage_bps: Decimal = Decimal(50)
+  """Worst hedge price, in basis points beyond the hedge market's best price (50 is 0.5%)."""
   edge_bps: Decimal = Decimal(10)
   """Trade only at prices this far better than the hedge market's best price, in basis points."""
   max_margin_ratio: Decimal = Decimal('0.5')
@@ -241,7 +241,7 @@ class Hedged(Process[P]):
     best = book.asks if side > 0 else book.bids
     if not best:
       return
-    price = rules.round_price(best[0].price * (1 + side * self.params.slippage))
+    price = rules.round_price(best[0].price * (1 + side * self.params.slippage_bps / BPS))
     if abs(qty) >= rules.min_qty(price):
       filled = await self.place(self.params.hedge, qty=qty, price=price)
       if filled is not None:
@@ -265,7 +265,7 @@ class Hedged(Process[P]):
       return response.filled_qty.copy_sign(qty)
 
   async def order_qty(self, price: Decimal) -> Decimal | None:
-    """Base quantity of the next order on `market` at `price`: `slice`, cut to what is left of `size` and to what both venues can open; None while paused, a hedge is pending or it is under the minimum."""
+    """Base quantity of the next order on `market` at `price`: `order_notional`, cut to what is left of `max_notional` and to what both venues can open; None while paused, a hedge is pending or it is under the minimum."""
     p = self.params
     a, b, x, y = await asyncio.gather(
       self.market.collateral(ttl=TTL),
@@ -280,8 +280,8 @@ class Hedged(Process[P]):
     if self.paused.update(reason) and reason:
       self.log.warning('paused: %s', reason)
     if reason is None and abs(self.unhedged) < self.hedge_rules.min_qty(price):
-      left = p.size - self.position * self.sign * price
-      return self.rules.notional2qty(min(p.slice, left, x, y), price=price)
+      left = p.max_notional - self.position * self.sign * price
+      return self.rules.notional2qty(min(p.order_notional, left, x, y), price=price)
 
   def edge_price(self, price: Decimal) -> Decimal:
     """`edge_bps` better than `price` for `side` on `market`, rounded away from it to the tick."""

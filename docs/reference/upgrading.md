@@ -15,7 +15,7 @@ What changes when you move an engine project or database from an older release.
 
 ## From 0.15.1
 
-Upgrading to 0.16.0 needs nothing from you beyond moving the built-in strategies with it: tribulnation-strategies 0.3.0 requires engine 0.16, and the engine's `strategies` extra requires strategies 0.3. On its first start the engine adds a `task_state` table to `engine.db`; rolling back is safe, since an older engine ignores it.
+Upgrading to 0.16.0 moves the built-in strategies with it: tribulnation-strategies 0.3.0 requires engine 0.16, and the engine's `strategies` extra requires strategies 0.3. If you run `hedged-taker`, `hedged-maker` or `dca`, rename their params as you upgrade (see Changed). On its first start the engine adds a `task_state` table to `engine.db`; rolling back is safe, since an older engine ignores it.
 
 New:
 
@@ -24,6 +24,7 @@ New:
 Changed:
 
 1. **DCA `spent` is durable:** the built-in `dca` strategy keeps `spent` across restarts of the task and of the engine, so `total_notional` counts every buy until the task is purged; it used to count from zero after a restart ([DCA](../strategies/dca.md)).
+2. **Strategy params name their unit:** in tribulnation-strategies 0.3.0 a param's unit is the suffix of its name. `hedged-taker` and `hedged-maker` rename `size` to `max_notional`, `slice` to `order_notional`, and `slippage` (a fraction, default `0.005`) to `slippage_bps` (basis points, default `50`); `dca` renames `notional` to `order_notional`. Notionals are in the market's quote currency. Each version accepts only its own names, so rename in this order: stop or pause the `hedged-taker`, `hedged-maker` and `dca` tasks and the stacks that run them, upgrade, then start the tasks or re-apply the stacks and `engine.toml` `[[tasks]]` args with the new names, with `slippage` multiplied by 10000. A stack stored with the old names fails when it is re-applied on 0.16, on start or on resume ([Hedged taker](../strategies/hedged_taker.md#params), [DCA](../strategies/dca.md#params)).
 
 ## From 0.15.0
 
