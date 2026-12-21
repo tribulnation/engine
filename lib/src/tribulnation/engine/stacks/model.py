@@ -41,6 +41,17 @@ StackStatus = Literal[
 - `deleting`: its tasks are being stopped before it is removed
 """
 
+ReapplyStatus = Literal['off', 'running', 'done', 'stopped', 'failed']
+"""The re-apply on start, which runs in the background while the API serves:
+- `off`: `reapply_on_start` is not set
+- `running`: still re-applying
+- `done`: every stack was handled: re-applied, `failed` by its plan or its
+  apply (with a reason), or left alone because a person changed it meanwhile
+- `stopped`: `pause --all` ended it before it finished
+- `failed`: it, or a stack's re-apply, raised (that stack is `failed` with
+  the error as reason); the log has the traceback
+"""
+
 DriftKind = Literal['missing', 'stopped', 'failed', 'params', 'running']
 """
 - `missing`: no such task, e.g. purged, or not restored after an engine restart

@@ -64,7 +64,10 @@ class Tool:
 
 TOOLS = [
   Tool(
-    'get_health', 'GET', '/api/health', 'Engine status: processes and tasks by status.'
+    'get_health',
+    'GET',
+    '/api/health',
+    'Engine status: processes, tasks and the re-apply on start.',
   ),
   Tool(
     'list_stacks', 'GET', '/api/stacks', 'Every stack: its spec, status and live tasks.'

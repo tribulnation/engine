@@ -10,6 +10,7 @@ from typing_extensions import TYPE_CHECKING, Any, Self
 from tribulnation.engine.config import DaemonConfig, EngineConfig
 from tribulnation.engine.process import BaseParams, Process, TaskInfo
 from tribulnation.engine.runtime import Runtime
+from tribulnation.engine.stacks.model import task_key
 
 from .loader import load_kinds, load_process
 from .metrics_stacks import StackMetrics
@@ -89,7 +90,7 @@ class Manager:
         self.load_stacks(*self.config.engine.stacks)
         for task in self.config.tasks:
           await self.start(task.process, task.id, task.args, actor='config')
-      await self.stacks.reapply()
+      self.stacks.start_reapply()
     except BaseException as exc:
       await self.__aexit__(type(exc), exc, exc.__traceback__)
       raise
@@ -178,7 +179,12 @@ class Manager:
       pydantic.ValidationError: if raw params don't validate.
       TypeError: if params are a model of another process.
     """
-    return await self.runtime.start(self.resolve(process), id, params, actor=actor)
+    resolved = self.resolve(process)
+    key = task_key(resolved.name, id)
+    await self.stacks.settle(key)
+    info = await self.runtime.start(resolved, id, params, actor=actor)
+    self.stacks.skip(key)
+    return info
 
   async def stop(self, process: ProcessRef, id: str, *, actor: str = 'api'):
     """Stop a task and wait for its cleanup; a no-op if it isn't active.
@@ -186,7 +192,11 @@ class Manager:
     Raises:
       KeyError: if the process name is unknown.
     """
-    await self.runtime.stop(self.resolve(process), id, actor=actor)
+    resolved = self.resolve(process)
+    key = task_key(resolved.name, id)
+    await self.stacks.settle(key)
+    self.stacks.skip(key)
+    await self.runtime.stop(resolved, id, actor=actor)
 
   async def restart(
     self,
@@ -203,7 +213,12 @@ class Manager:
       ControlError: if the runtime refuses the start.
       pydantic.ValidationError: if raw params don't validate.
     """
-    return await self.runtime.restart(self.resolve(process), id, params, actor=actor)
+    resolved = self.resolve(process)
+    key = task_key(resolved.name, id)
+    await self.stacks.settle(key)
+    info = await self.runtime.restart(resolved, id, params, actor=actor)
+    self.stacks.skip(key)
+    return info
 
   def active(self) -> list[TaskInfo]:
     """Snapshots of the tasks that haven't finished."""

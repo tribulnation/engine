@@ -232,7 +232,7 @@ async def test_a_failed_start_leaves_the_down_app(session: SimSession):
   status, health = await get(session, '/api/health')
   assert (status, health) == (
     200,
-    {'status': 'ok', 'processes': [], 'tasks': 0, 'sim': True},
+    {'status': 'ok', 'processes': [], 'tasks': 0, 'reapply': 'off', 'sim': True},
   )
   assert (await get(session, '/api/tasks'))[0] == 503
   assert (await get(session, '/api/sim'))[0] == 503

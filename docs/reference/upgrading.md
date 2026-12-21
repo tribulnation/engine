@@ -18,6 +18,7 @@ What changes when you move an engine project or database from an older release.
 Changed:
 
 1. **No `shutdown()` after a failed `setup()`:** for a process with loops or handlers, an attempt whose `setup()` raises or is cancelled now ends without `shutdown()` (it used to run with whatever `setup()` had set). `setup()` must not place orders or create anything that needs undoing; cleanup belongs in `shutdown()`, which may assume everything `setup()` set exists. A process with its own `run()` is unchanged ([Processes](../concepts/processes.md#loops-and-handlers)).
+2. **The API serves during the re-apply on start:** with `reapply_on_start`, stacks are re-applied in the background while the API already serves. A deploy that took the API coming up to mean "stacks re-applied" must now poll `GET /api/health` until `reapply` is not `running` ([Stacks](../concepts/stacks.md#engine-restarts)).
 
 Fixed:
 

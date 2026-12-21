@@ -19,7 +19,7 @@ The manager serves JSON under `/api` on its port (`http://localhost:3121` by def
 
 | Area | Method and path | Purpose |
 | --- | --- | --- |
-| Health | `GET /api/health` | `{status, processes, tasks}` |
+| Health | `GET /api/health` | `{status, processes, tasks, reapply}`; `reapply` is `off`, `running`, `done`, `stopped` or `failed` ([re-apply on start](../concepts/stacks.md#engine-restarts)) |
 | Processes | `GET`, `POST /api/processes` | Registered processes with schema, members and graph `declaration`; load one with `{"target": "module:Class"}` |
 | Tasks | `GET /api/tasks`, `/api/tasks/history` | Active tasks; stored tasks |
 | | `GET`, `POST`, `DELETE T` | Get; start with `{"params": {...}}`; stop (`?purge=true` also deletes history) |

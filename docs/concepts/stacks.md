@@ -107,7 +107,7 @@ A reconcile loop compares every stack with what runs, on every status change and
 
 ## Engine restarts
 
-Tasks don't survive an engine restart; stacks do, and show as `drifted` (`missing`) until resumed. With `reapply_on_start = true` in `[daemon.stacks]`, every `applied` or `drifted` stack is re-applied at startup as actor `engine`, through the same planner. A stack whose plan has errors is `failed`, with the errors as its reason.
+Tasks don't survive an engine restart; stacks do, and show as `drifted` (`missing`) until resumed. With `reapply_on_start = true` in `[daemon.stacks]`, every `applied` or `drifted` stack is re-applied at startup as actor `engine`, through the same planner. A stack whose plan has errors is `failed`, with the errors as its reason. The re-apply runs in the background while the API serves, and `GET /api/health` shows its progress as `reapply`. It skips any stack a person changed meanwhile: paused, deleted, applied, or one whose task was started, restarted or stopped. Only a confirmed `pause --all` ends it; the stack in flight stays `applied` or `drifted`, so `resume --all` brings it back with the rest.
 
 A `[[tasks]]` entry in `engine.toml` starts outside every stack, so it detaches a stack that lists the same task with other params. Requirements a stack doesn't list are auto-started and stay unmanaged.
 

@@ -20,9 +20,9 @@ The manager (`manager/`) turns every status change, log line and State update in
 1. Open `engine.db`, migrate it, mark active task rows `stopped`, close open attempts, and load the last start number of every task.
 2. Enter the runtime (or the coordinator, with workers) and install the recorder's handlers.
 3. Start the store writers, metrics and stacks.
-4. Load `[engine] processes`, start the `[[tasks]]` from `engine.toml` as actor `config`, then re-apply stacks if that is enabled.
+4. Load `[engine] processes`, start the `[[tasks]]` from `engine.toml` as actor `config`, then start the re-apply of stacks in the background if that is enabled.
 
-The HTTP server starts only after this. Without workers, the gateway client connects before the manager is built; with workers, only the workers connect.
+The HTTP server (and MCP) starts only after this, but doesn't wait for the re-apply. Without workers, the gateway client connects before the manager is built; with workers, only the workers connect.
 
 ## From the runtime to the screen
 

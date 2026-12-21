@@ -23,6 +23,7 @@ from tribulnation.engine.stacks.model import (
   AuditEntry,
   LiveTask,
   Plan,
+  ReapplyStatus,
   StackSpec,
   StackState,
   task_key,
@@ -74,6 +75,13 @@ class Stacks:
   """Held by every apply, so plans are confirmed and applied one at a time."""
   kinds: Kinds = field(default_factory=dict)
   """Registered stack kinds by name."""
+  reapply_status: ReapplyStatus = 'off'
+  """Where the re-apply on start is (`GET /api/health`'s `reapply`)."""
+  reapplying: asyncio.Task[None] | None = None
+  """The background re-apply on start, from `start_reapply`."""
+  reapply_skip: set[str] = field(default_factory=set)
+  """Stacks the re-apply on start leaves alone: changed by a person while it runs
+  (applied, paused, resumed or deleted, or one of its tasks stopped, started or restarted)."""
 
   def __post_init__(self):
     self.db = StackStore(self.store)
@@ -87,22 +95,93 @@ class Stacks:
       self.states[state.spec.name] = state
     self.reconciler.start()
 
-  async def reapply(self):
-    """Re-apply every `applied` or `drifted` stack once, as actor `engine`, if
-    `reapply_on_start`; one whose plan has errors is `failed`."""
+  def start_reapply(self):
+    """Run `reapply` in the background if `reapply_on_start`, so the API serves meanwhile.
+
+    Only `pause --all` ends it (`stop_reapply`); `close` cancels it.
+    """
     if not self.config.reapply_on_start:
       return
+    self.reapply_status = 'running'
+
+    async def run():
+      try:
+        ok = await self.reapply()
+      except Exception:
+        logger.exception('re-apply on start raised')
+        self.reapply_status = 'failed'
+      else:
+        if self.reapply_status == 'running':
+          self.reapply_status = 'done' if ok else 'failed'
+          logger.info('re-apply on start %s', self.reapply_status)
+
+    self.reapplying = asyncio.create_task(run(), name='stacks:reapply')
+
+  async def stop_reapply(self, actor: str):
+    """End the re-apply on start if it runs, and wait until it has: `pause --all`
+    wins over it, and doesn't wait for the stack it is applying.
+
+    That stack is kept as it was before (with what it had started), like the
+    stacks after it, so the pause that follows covers them all alike.
+    """
+    task = self.reapplying
+    if task is None or task.done():
+      return
+    if self.reapply_status == 'running':
+      logger.warning('re-apply on start stopped by %s', actor)
+      self.reapply_status = 'stopped'
+    task.cancel()
+    await asyncio.wait({task})
+
+  async def settle(self, key: str):
+    """Wait for the apply of task `key`'s stack if the re-apply on start is applying it."""
+    if (
+      self.reapply_status == 'running'
+      and (name := self.members().get(key)) is not None
+      and (state := self.states.get(name)) is not None
+      and state.status == 'applying'
+    ):
+      async with self.lock:
+        pass
+
+  def skip(self, key: str):
+    """Make the running re-apply on start leave task `key`'s stack alone."""
+    if (name := self.members().get(key)) is not None:
+      self.leave(name, f'task {key} changed')
+
+  def leave(self, name: str, why: str):
+    """Make the running re-apply on start leave stack `name` alone."""
+    if self.reapply_status == 'running' and name not in self.reapply_skip:
+      logger.info('re-apply on start leaves stack %s: %s', name, why)
+      self.reapply_skip.add(name)
+
+  async def reapply(self) -> bool:
+    """Re-apply every `applied` or `drifted` stack once, as actor `engine`.
+
+    A stack whose plan has errors, or whose apply raises, is `failed`. A stack a person
+    changed since it started (`reapply_skip`) is left as it is. False if a stack raised.
+    """
+    ok = True
     for name, state in list(self.states.items()):
       if state.status not in ENFORCED:
         continue
       async with self.lock:
         stored = self.states.get(name)
-        if stored is None or stored.status not in ENFORCED or stored.spec != state.spec:
+        if (
+          stored is None
+          or stored.status not in ENFORCED
+          or stored.spec != state.spec
+          or name in self.reapply_skip
+        ):
           continue  # changed by a person meanwhile
         try:
           await self.apply_locked(
             stored.spec, actor='engine', confirm=None, action='reapply'
           )
+        except asyncio.CancelledError:
+          # Shut down or `pause --all`: keep it as it was, as are the ones after it.
+          await asyncio.shield(self.save(stored))
+          raise
         except PlanRejected as exc:
           errors = '; '.join(e.message for e in exc.plan.errors) or str(exc)
           reason = f'not re-applied on start: {errors}'
@@ -118,11 +197,23 @@ class Stacks:
               note=reason,
             )
           )
-        except Exception:
+        except Exception as exc:
           logger.exception('stack %s: re-apply on start raised', name)
+          ok = False
+          current = self.states.get(name, stored)
+          reason = f're-apply on start raised: {exc!r}'
+          try:
+            await self.save(replace(current, status='failed', reason=reason))
+          except Exception:
+            logger.exception('stack %s: storing it failed raised', name)
+    return ok
 
   async def close(self):
-    """Stop reconciling and following the runtime; store what's pending."""
+    """Cancel the re-apply on start, stop reconciling and following the
+    runtime; store what's pending."""
+    if (task := self.reapplying) is not None:
+      task.cancel()
+      await asyncio.wait({task})
     await self.reconciler.stop()
 
   # Reading
@@ -290,6 +381,8 @@ class Stacks:
     pause = action == 'pause'
     plan, normalized = await self.plan(spec, pause=pause)
     confirmed(plan, confirm)
+    if action != 'reapply':
+      self.leave(spec.name, f'{action} by {actor}')
     stored = self.states.get(spec.name)
     state = StackState(
       spec=normalized,
@@ -340,6 +433,7 @@ class Stacks:
       spec = self.get(name).spec
       plan, _ = await self.plan(spec, delete=True, release=release)
       confirmed(plan, confirm)
+      self.leave(name, f'deleted by {actor}')
       state = replace(self.states[name], status='deleting', reason=None)
       result = await self.run(plan, state, actor=actor)
       entry = AuditEntry(
@@ -424,9 +518,15 @@ class Stacks:
     A stack whose plan is blocked when its turn comes, or that fails, is
     reported and the rest go ahead: an emergency stop stops what it can.
 
+    A confirmed `pause --all` ends the re-apply on start first (`stop_reapply`).
+
     Raises:
       BatchChanged: if the batch's token is no longer `confirm`.
     """
+    if action == 'pause' and self.reapply_status == 'running':
+      if not same_token((batch := await self.batch(action))['token'], confirm):
+        raise BatchChanged(batch)
+      await self.stop_reapply(actor)
     async with self.lock:
       batch = await self.batch(action)
       if not same_token(batch['token'], confirm):
