@@ -1,4 +1,4 @@
-"""`hedged-maker` on the engine's simulated venue: it rests a quote at the edge, publishes it, hedges each fill once, stops at `max_notional` and cancels its market's orders at start and stop."""
+"""`hedged-maker` on the engine's simulated venue: it rests a quote at the edge net of fees, publishes it, hedges each fill once, stops the task at `max_notional` and cancels its market's orders at start and stop."""
 
 from decimal import Decimal
 from pathlib import Path
@@ -58,7 +58,7 @@ def config(tmp_path: Path, *, size: str = '3000', sim: str = '') -> Path:
 
 
 async def test_quote_rests_at_the_edge_and_is_published(tmp_path: Path):
-  """The quote rests 10 bps under `b`'s best bid, and `orders` shows that same order."""
+  """The quote rests 17 bps under `b`'s best bid (`edge_bps` 10, the maker fee on `a` 2 and the taker fee on `b` 5), and `orders` shows that same order."""
   async with simulate(config(tmp_path)) as run:
     await run.until(lambda: len(run.state('hedged-maker', 'btc', 'orders')) == 1)
     [order] = run.state('hedged-maker', 'btc', 'orders')
@@ -69,8 +69,18 @@ async def test_quote_rests_at_the_edge_and_is_published(tmp_path: Path):
       resting.qty,
     )
     bid = run.sim.mid(B) * Decimal('0.9999')
-    assert order.price <= bid * Decimal('0.999')
+    assert bid * Decimal('0.9982') < order.price <= bid * Decimal('0.9983')
     assert order.qty == Decimal('0.02')
+
+
+async def test_no_fill_when_the_edge_does_not_clear_fees(tmp_path: Path):
+  """`a` dropping 15 bps would fill a quote 10 bps under `b`'s bid, but not the one 17 bps under it."""
+  async with simulate(config(tmp_path)) as run:
+    await run.until(lambda: len(run.sim.resting(A)) == 1)
+    run.sim.set_basis(A, Decimal('-0.0015'))
+    await asyncio.sleep(1)
+    assert run.sim.position_at(A).size == 0
+    assert len(run.sim.resting(A)) == 1
 
 
 async def test_fill_is_hedged_once_and_streamed(tmp_path: Path):
@@ -92,7 +102,7 @@ async def test_fill_is_hedged_once_and_streamed(tmp_path: Path):
 
 
 async def test_stops_at_size(tmp_path: Path):
-  """Each dip of `a` through the quote fills it; after the third the position is at `max_notional` and no quote rests."""
+  """Each dip of `a` through the quote fills it; after the third the position is at `max_notional`, hedged, and the task stops with no quote resting."""
   async with simulate(config(tmp_path)) as run:
     for _ in range(3):
       await run.until(lambda: len(run.sim.resting(A)) == 1)
@@ -103,6 +113,7 @@ async def test_stops_at_size(tmp_path: Path):
     await asyncio.sleep(0.5)
     assert Decimal('0.049') <= run.sim.position_at(A).size <= Decimal('0.05')
     assert run.sim.position_at(B).size == -run.sim.position_at(A).size
+    await run.until(lambda: run.status('hedged-maker', 'btc') == 'stopped')
     assert run.sim.resting(A) == []
 
 

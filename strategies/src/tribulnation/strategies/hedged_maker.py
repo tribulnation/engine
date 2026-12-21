@@ -17,9 +17,10 @@ class HedgedMakerParams(HedgedParams):
 
 
 class HedgedMaker(Hedged[HedgedMakerParams], name='hedged-maker'):
-  """Rest a post-only quote of `order_notional` on `market`, `edge_bps` better than `hedge`'s best price, until the position reaches `max_notional`; each fill is hedged on `hedge`."""
+  """Rest a post-only quote of `order_notional` on `market`, `edge_bps` better than `hedge`'s best price after fees, until the position reaches `max_notional`; each fill is hedged on `hedge`, and the task stops once all is hedged."""
 
   Params = HedgedMakerParams
+  maker = True
   restart = RestartPolicy(on='error', delay=5.0)
   orders = State[tuple[OrderState, ...]](())
   """The resting quote, if any."""
@@ -44,6 +45,8 @@ class HedgedMaker(Hedged[HedgedMakerParams], name='hedged-maker'):
     """Keep the quote while nothing filled and its price is within `requote_bps`; else cancel it and quote again while the limits allow."""
     best = book.bids if self.sign > 0 else book.asks
     price = self.edge_price(best[0].price) if best else None
+    if price:
+      await self.finish_at_cap(price)
     qty = await self.order_qty(price) if price else None
     kept = self.orders() and self.position == self.quoted_at
     if price and qty and kept:

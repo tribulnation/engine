@@ -12,7 +12,7 @@ class HedgedTakerParams(HedgedParams):
 
 
 class HedgedTaker(Hedged[HedgedTakerParams], name='hedged-taker'):
-  """Take `order_notional` on `market` whenever its best price beats `hedge`'s by `edge_bps`, until the position reaches `max_notional`; each fill is hedged on `hedge`."""
+  """Take `order_notional` on `market` whenever its best price beats `hedge`'s by `edge_bps` after fees, until the position reaches `max_notional`; each fill is hedged on `hedge`, and the task stops once all is hedged."""
 
   Params = HedgedTakerParams
   restart = RestartPolicy(on='error', delay=5.0)
@@ -28,6 +28,7 @@ class HedgedTaker(Hedged[HedgedTakerParams], name='hedged-taker'):
     theirs = hedge.bids if self.sign > 0 else hedge.asks
     if ours and theirs:
       price = self.edge_price(theirs[0].price)
+      await self.finish_at_cap(price)
       if (ours[0].price - price) * self.sign <= 0 and (
         qty := await self.order_qty(price)
       ):

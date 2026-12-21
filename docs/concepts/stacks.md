@@ -95,7 +95,7 @@ Control actions are attributed to `stack:<name> by <actor>`, with the actor of t
 A reconcile loop compares every stack with what runs, on every status change and at least every `reconcile_interval` (5 s).
 
 - **Drift** is what no restart policy will fix: a desired task that is `missing`, `stopped`, `failed` with no restart left, or running with other `params`. Waiting, restarting or stopping is not drift. The stack becomes `drifted`, and nothing is re-created until a resume or an apply.
-- **Takeovers detach.** If anyone outside the stack stops one of its tasks, or starts or restarts one with other params, an `applied`, `drifted` or `paused` stack becomes `detached`, with a reason (`maker/btc stopped by api`) and an audit entry. The engine then leaves it alone instead of fighting the person, until a resume or an apply. Restart policies, auto-stops and same-params restarts are not takeovers.
+- **Takeovers detach.** If anyone outside the stack stops one of its tasks, or starts or restarts one with other params, an `applied`, `drifted` or `paused` stack becomes `detached`, with a reason (`maker/btc stopped by api`) and an audit entry. The engine then leaves it alone instead of fighting the person, until a resume or an apply. Restart policies, auto-stops, same-params restarts and a task stopping itself are not takeovers; a task that stopped itself is drift.
 - **Held statuses**: `failed` stays until a resume, an apply or a delete. `applying` and `deleting` have no automatic exit after a crash.
 - **Delete** stops the stack's tasks, dependents first; `--release` leaves them running, unmanaged.
 
