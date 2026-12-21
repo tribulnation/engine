@@ -15,6 +15,8 @@ What changes when you move an engine project or database from an older release.
 
 ## From 0.14.3
 
+Upgrading to 0.15.0 needs tribulnation-sdk 5 and the 5.0 releases of the venue packages you use, installed together (`pip install -U tribulnation-engine` pulls in the SDK and its dydx and hyperliquid packages; upgrade any other venue package in the same command). The built-in strategies move with it: tribulnation-strategies 0.2.0 requires engine 0.15, and the engine's `strategies` extra requires strategies 0.2. No database change.
+
 Changed:
 
 1. **No `shutdown()` after a failed `setup()`:** for a process with loops or handlers, an attempt whose `setup()` raises or is cancelled now ends without `shutdown()` (it used to run with whatever `setup()` had set). `setup()` must not place orders or create anything that needs undoing; cleanup belongs in `shutdown()`, which may assume everything `setup()` set exists. A process with its own `run()` is unchanged ([Processes](../concepts/processes.md#loops-and-handlers)).
@@ -31,7 +33,7 @@ Upgrading to 0.14.3 needs nothing from you beyond an SDK at 4.6.0 or newer, whic
 
 New:
 
-1. **Sim markets confirm orders:** `SimMarket.place_order` and `place_orders` take `confirm=` like a venue market, so `confirms_orders()` is true in the simulator and a strategy that confirms its orders runs the same code in `simulate()` and live. An immediate order's fill is final at placement when the account `reports_fill`; with `reports_fill = false` the confirm reads it back with `query_order`, so `query_order` faults can leave the fill unknown at the deadline, as on a venue that answers before matching. Placement faults (ambiguous, reject, outage) still raise, and a partial fill confirms its fraction ([Python API](python.md#the-simulator-in-tests)).
+1. **Sim markets confirm orders:** `SimMarket.place_order` and `place_orders` take `confirm=` like a venue market, so a strategy that confirms its orders runs the same code in `simulate()` and live. An immediate order's fill is final at placement when the account `reports_fill`; with `reports_fill = false` the confirm reads it back with `query_order`, so `query_order` faults can leave the fill unknown at the deadline, as on a venue that answers before matching. Placement faults (ambiguous, reject, outage) still raise, and a partial fill confirms its fraction ([Python API](python.md#the-simulator-in-tests)).
 
 Changed:
 
