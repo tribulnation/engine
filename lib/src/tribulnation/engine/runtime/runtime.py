@@ -25,7 +25,7 @@ from tribulnation.engine.process import (
 
 from .binding import LocalBinding
 from .cells import attempt_cells
-from .durable import DurableValues
+from .durable import DurableValues, MemoryValues
 from .streams import LocalPublisher
 from .control import Action, LocalTasks, coerce_params
 from .events import Events, Tap
@@ -64,7 +64,7 @@ class Runtime:
   log_level: int = logging.INFO
   """Level of the loggers the runtime owns: every process's `self.log`, and
   `tribulnation.engine`. Root and other loggers keep the app's configuration."""
-  durable: DurableValues = field(default_factory=dict)
+  durable: DurableValues = field(default_factory=MemoryValues)
   """Where durable States keep their values (docs: concepts/processes.md#durable-states):
   the engine database in the manager and workers, memory otherwise, e.g. in
   the simulator."""

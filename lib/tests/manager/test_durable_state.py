@@ -84,6 +84,7 @@ async def test_survives_attempt_restarts_manager_restarts_and_new_params(
     await manager.start(Tally, 't', actor='test')
     await until(lambda: value(manager, 'count') == 3)
     assert value(manager, 'plain') == 1
+    await durable.flush()
     assert rows(path) == [(Tally.name, 't', 'count', '3')]
   durable.close()
 
@@ -145,7 +146,7 @@ async def test_an_unchanged_set_writes_nothing(tmp_path: Path):
 
 
 async def test_a_set_during_a_log_flush_neither_waits_nor_fails(tmp_path: Path):
-  """The store holds no write lock across an `await`, so a `set()`, which blocks the loop, never waits for it."""
+  """The store holds no write lock across an `await`: writes queued during a flush are all stored, in order."""
   path = tmp_path / 'engine.db'
   entry = LogEntry(
     ts=datetime.now(timezone.utc),
@@ -168,7 +169,98 @@ async def test_a_set_during_a_log_flush_neither_waits_nor_fails(tmp_path: Path):
       await asyncio.sleep(0)
     await flush
   durable.close()
+  assert not durable.thread.is_alive()
   assert sets > 1
   assert rows(path) == [(Tally.name, 't', 'count', str(sets))]
   with sqlite3.connect(path) as db:
     assert db.execute('SELECT count(*) FROM task_logs').fetchone() == (len(records),)
+
+
+STATE = (Tally.name, 't', 'count')
+
+
+async def test_writes_apply_in_order(tmp_path: Path):
+  path = tmp_path / 'engine.db'
+  async with Store(path):
+    pass
+  durable = TaskStates(path)
+  durable[STATE] = '1'
+  durable[STATE] = '2'
+  del durable[STATE]
+  durable[(Tally.name, 't', 'label')] = '"x"'
+  await durable.flush()
+  assert rows(path) == [(Tally.name, 't', 'label', '"x"')]
+  durable[STATE] = '3'
+  await durable.flush()
+  assert durable.get(STATE) == '3'
+  durable.close()
+
+
+async def test_a_locked_database_delays_a_write_without_losing_it(tmp_path: Path):
+  path = tmp_path / 'engine.db'
+  async with Store(path):
+    pass
+  durable = TaskStates(path)
+  holder = sqlite3.connect(path, isolation_level=None)
+  holder.execute('BEGIN IMMEDIATE')
+  durable[STATE] = '1'
+  await asyncio.sleep(0.1)
+  assert durable.get(STATE) is None
+  holder.execute('COMMIT')
+  holder.close()
+  await durable.flush()
+  assert rows(path) == [(*STATE, '1')]
+  durable.close()
+
+
+class Late(Process[BaseParams], name='durable-late'):
+  """Writes a durable State in its cleanup, the last moment before it stops."""
+
+  last = State[int](0, durable=True)
+
+  async def run(self):
+    self.last.set(1)
+    await asyncio.Event().wait()
+
+  async def shutdown(self, reason: Any):
+    self.last.set(2)
+
+
+async def test_a_purge_after_a_stop_leaves_no_value(tmp_path: Path):
+  path = tmp_path / 'engine.db'
+  durable = TaskStates(path)
+  runtime = Runtime(cast(Any, None), waiting_timeout=1.0, durable=durable)
+  async with Manager(runtime, Store(path)).register(Late) as manager:
+    await manager.start(Late, 'l', actor='test')
+    attempt = lambda: manager.runtime.tasks[Key(Late.name, 'l')].attempt
+    await until(lambda: attempt() is not None and attempt().cells['last']() == 1)
+    transport = ASGITransport(app=manager_api(manager))
+    async with AsyncClient(transport=transport, base_url='http://test') as client:
+      purge = await client.delete(f'/api/task/{Late.name}/l?purge=true')
+    assert purge.status_code == 204
+  durable.close()
+  assert rows(path) == []
+
+
+class Deferred(dict[tuple[str, str, str], str]):
+  """Durable values whose writes wait for `flush()`: a slow writer at its slowest."""
+
+  def __init__(self):
+    super().__init__()
+    self.pending: list[tuple[tuple[str, str, str], str]] = []
+
+  def __setitem__(self, key: tuple[str, str, str], value: str, /):
+    self.pending.append((key, value))
+
+  async def flush(self):
+    for key, value in self.pending:
+      super().__setitem__(key, value)
+    self.pending.clear()
+
+
+async def test_a_restart_restores_the_previous_attempts_last_write(tmp_path: Path):
+  durable = Deferred()
+  async with engine(tmp_path / 'engine.db', cast(Any, durable)) as manager:
+    await manager.start(Tally, 't', actor='test')
+    await until(lambda: value(manager, 'count') == 3)
+    assert manager.runtime.tasks[KEY].attempts == 3

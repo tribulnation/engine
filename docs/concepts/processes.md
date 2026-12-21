@@ -102,9 +102,9 @@ A State starts every attempt at its default. Declared with `durable=True`, it ke
 spent = State[Decimal](Decimal(0), durable=True)
 ```
 
-Under `tn engine run`, each change is written to `engine.db` before `set()` returns, and every later attempt starts from the stored value: after an error, an engine restart, or a re-apply with new params. A stored value that no longer validates against the type, say after the type changed, is dropped with a warning in the task log, and the State starts at its default. To reset a durable State, stop the task with purge (`DELETE /api/task/{process}/{id}?purge=true`, [HTTP API](../reference/http-api.md#routes)), which deletes its stored values with its history, and start it again. The type must be JSON-serializable.
+Under `tn engine run`, each change is queued and written to `engine.db` in order by a separate thread, so `set()` never stalls the event loop; every later attempt starts from the stored value: after an error, an engine restart, or a re-apply with new params. A stored value that no longer validates against the type, say after the type changed, is dropped with a warning in the task log, and the State starts at its default. To reset a durable State, stop the task with purge (`DELETE /api/task/{process}/{id}?purge=true`, [HTTP API](../reference/http-api.md#routes)), which deletes its stored values with its history, and start it again. The type must be JSON-serializable.
 
-A write survives a crash of the engine, but an OS crash or power loss right after it can lose it: the engine doesn't sync to disk on every `set()`. In the simulator durable States live in memory, for one run, and a purge doesn't reset them.
+A crash of the engine process loses the writes still queued (normally well under a millisecond's worth, longer while the database is busy, such as during log pruning); an OS crash or power loss can also lose the last stored ones, as the engine doesn't sync to disk on every `set()`. A write that fails, say on a full disk or a lock held for over a minute, is dropped with an error in the engine log, not the task log. Durable States are for slow-changing values (amounts, counters, per-fill updates), not per-tick values. In the simulator durable States live in memory, for one run, and a purge doesn't reset them.
 
 ## Loops and handlers
 

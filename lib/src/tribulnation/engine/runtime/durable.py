@@ -24,12 +24,23 @@ class DurableValues(Protocol):
     ...
 
   def __setitem__(self, key: StateKey, value: str, /):
-    """Store a value, committed before returning."""
+    """Store a value, possibly later; writes are stored in order."""
     ...
 
   def __delitem__(self, key: StateKey, /):
-    """Remove a stored value."""
+    """Remove a stored value, in order with the other writes."""
     ...
+
+  async def flush(self):
+    """Return once every write made before the call is stored (or dropped on an error)."""
+    ...
+
+
+class MemoryValues(dict[StateKey, str]):
+  """Durable State values kept in memory, for one run (e.g. the simulator): writes apply at once."""
+
+  async def flush(self):
+    """Nothing is ever queued."""
 
 
 @cache

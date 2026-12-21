@@ -92,9 +92,10 @@ class Store:
     """Connect, migrate the schema, and close out what a previous engine left active.
 
     The connection is in autocommit mode: each statement commits on its own,
-    so no write lock is held across an `await`. A durable State `set()` in this
-    process blocks the loop until its row is written, so it must never wait for
-    a transaction only this loop could finish (docs: concepts/processes.md#durable-states).
+    so no write lock is held across an `await`. Durable State writes run on
+    their own thread (`TaskStates`) and would wait out any transaction held
+    across an `await`: measured with transactions, log flushes starved them
+    (docs: concepts/processes.md#durable-states).
     """
     self.db = await aiosqlite.connect(self.path, isolation_level=None)
     self.db.row_factory = aiosqlite.Row

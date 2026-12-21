@@ -151,12 +151,14 @@ class DurableCell(LocalCell[T]):
   adapter: pydantic.TypeAdapter[T] = field(kw_only=True)
 
   def set(self, value: T, /):
-    """Serialize and store the value, then `LocalCell.set` it; an unchanged value stores nothing.
+    """Serialize the value and queue storing it, then `LocalCell.set` it; an unchanged value stores nothing.
+
+    The write is queued, not stored, when this returns: `DurableValues` stores
+    queued writes in order, shortly after.
 
     Raises:
-      Exception: whatever serializing or storing raised, with nothing changed,
-        or whatever `LocalCell.set` raised (a Derived value), with the new
-        value already stored.
+      Exception: whatever serializing raised, with nothing changed, or whatever
+        `LocalCell.set` raised (a Derived value), with the write already queued.
     """
     if unchanged(self.value, value):
       return
