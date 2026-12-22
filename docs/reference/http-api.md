@@ -21,6 +21,7 @@ The manager serves JSON under `/api` on its port (`http://localhost:3121` by def
 | --- | --- | --- |
 | Health | `GET /api/health` | `{status, processes, tasks, reapply}`; `reapply` is `off`, `running`, `done`, `stopped` or `failed` ([re-apply on start](../concepts/stacks.md#engine-restarts)) |
 | Processes | `GET`, `POST /api/processes` | Registered processes with schema, members and graph `declaration`; load one with `{"target": "module:Class"}` |
+| Audit | `GET /api/audit?limit=` | Every stack's audit entries and every task's together, newest first: one list, a stack's entry with `stack`, a task's with `process` and `id`; `limit` defaults to 50, at most 500 |
 | Tasks | `GET /api/tasks`, `/api/tasks/history` | Active tasks; stored tasks |
 | | `GET`, `POST`, `DELETE T` | Get; start with `{"params": {...}}`; stop (`?purge=true` also deletes history and stored durable States) |
 | | `POST T/restart` | Restart with new params, or the current ones |
@@ -55,7 +56,7 @@ The proxy also passes the caller's identity in `X-TN-Actor`, after dropping any 
 
 With the `mcp` extra (`pip install "tribulnation-engine[mcp]"`), the manager serves MCP at `/mcp`: streamable HTTP, stateless, JSON responses. Without it, `/mcp` answers `501`. Each tool wraps one route above and sends it the caller's `X-TN-Scopes`, so a tool reaches what its route reaches, with the route's errors and JSON:
 
-- **Read tools**: `get_health`, `list_stacks`, `get_stack`, `get_stack_audit`, `list_stack_kinds`, `list_tasks`, `list_task_history`, `get_task`, `get_task_logs` (`limit` defaults to 100), `get_task_attempts`, `get_task_audit`, `list_processes`, `list_market_accounts`, `get_market_listing`, `list_assets`, `get_asset`, `get_metrics`, `get_metrics_badge`, `get_metrics_history`.
+- **Read tools**: `get_health`, `list_audit`, `list_stacks`, `get_stack`, `get_stack_audit`, `list_stack_kinds`, `list_tasks`, `list_task_history`, `get_task`, `get_task_logs` (`limit` defaults to 100), `get_task_attempts`, `get_task_audit`, `list_processes`, `list_market_accounts`, `get_market_listing`, `list_assets`, `get_asset`, `get_metrics`, `get_metrics_badge`, `get_metrics_history`.
 - **Stack writes** (`trade`): `put_stack`, `pause_stack`, `resume_stack`, `delete_stack`, `pause_all`, `resume_all`. As over HTTP, a call without `confirm` returns the plan and its token, and a call with `confirm` applies it.
 - **Direct task controls** (`trade`): `start_task`, `restart_task`, `stop_task`. They act at once, as their routes do, and are kept in the task's audit (`get_task_audit`, a read tool).
 

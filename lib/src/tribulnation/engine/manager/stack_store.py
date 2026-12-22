@@ -101,11 +101,15 @@ class StackStore:
       ),
     )
 
-  async def audit(self, name: str, *, limit: int = 50) -> list[AuditEntry]:
-    """A stack's newest audit entries, newest first."""
+  async def audit(
+    self, name: str | None = None, *, limit: int = 50
+  ) -> list[AuditEntry]:
+    """The newest audit entries of the stack `name`, or of every stack, newest first."""
+    where, args = ('', ()) if name is None else ('WHERE stack=? ', (name,))
+    order = 'ts DESC, id DESC' if name is None else 'id DESC'
     async with self.store.conn.execute(
-      'SELECT entry FROM stack_audit WHERE stack=? ORDER BY id DESC LIMIT ?',
-      (name, limit),
+      f'SELECT entry FROM stack_audit {where}ORDER BY {order} LIMIT ?',
+      (*args, limit),
     ) as cur:
       rows = await cur.fetchall()
     return [audit_adapter.validate_json(row['entry']) for row in rows]

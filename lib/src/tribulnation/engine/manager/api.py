@@ -22,6 +22,7 @@ from tribulnation.engine.analysis.graph import colocation_groups
 from tribulnation.engine.diagnostics import memory_snapshot
 from tribulnation.engine.process import ControlError, TaskInfo
 from tribulnation.engine.runtime import ControlAction, Key, LogEntry
+from tribulnation.engine.stacks.model import AuditEntry
 
 from .http import control_errors, market_errors, task_targets
 from .manager import Manager
@@ -316,7 +317,15 @@ def manager_api(
   async def get_task_audit(
     process: str, id: str, limit: int = 50
   ) -> list[TaskAuditEntry]:
-    return await entries(manager.store, process, id, limit=max(1, min(limit, 500)))
+    return await entries(manager.store, (process, id), limit=max(1, min(limit, 500)))
+
+  @router.get('/audit', response_model=list[AuditEntry | TaskAuditEntry])
+  async def get_audit(limit: int = 50) -> list[AuditEntry | TaskAuditEntry]:
+    """Every stack's and task's audit entries together, newest first."""
+    n = max(1, min(limit, 500))
+    stacks = await manager.stacks.audit(limit=n)
+    tasks = await entries(manager.store, limit=n)
+    return sorted([*stacks, *tasks], key=lambda entry: entry.ts, reverse=True)[:n]
 
   @router.post('/task/{process}/{id}', response_model=TaskData, status_code=201)
   async def start_task(

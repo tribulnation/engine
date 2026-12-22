@@ -254,3 +254,29 @@ def test_websocket_needs_read(tmp_path):
         assert ws.receive_json()['t'] == 'snapshot'
     finally:
       portal.call(m.__aexit__, None, None, None)
+
+
+@pytest.mark.asyncio
+async def test_one_audit_of_every_stack_and_task_newest_first(client: AsyncClient):
+  assert (await client.get('/api/audit')).json() == []
+  spec = {'tasks': [{'process': 'idle', 'id': 's', 'params': {}}]}
+  token = (await client.put('/api/stacks/btc', json=spec)).json()['plan']['token']
+  applied = await client.put(f'/api/stacks/btc?confirm={token}&actor=ops', json=spec)
+  assert applied.status_code == 200, applied.text
+  assert (await client.post('/api/task/idle/a', json={'params': {}})).status_code == 201
+  assert (await client.delete('/api/task/idle/a')).status_code == 204
+  token = (await client.delete('/api/stacks/btc')).json()['plan']['token']
+  assert (await client.delete(f'/api/stacks/btc?confirm={token}')).status_code == 200
+  read = {'X-TN-Scopes': 'read'}
+  audit = (await client.get('/api/audit', headers=read)).json()
+  assert [(e.get('stack'), e.get('process'), e['action']) for e in audit] == [
+    ('btc', None, 'delete'),
+    (None, 'idle', 'stop'),
+    (None, 'idle', 'start'),
+    ('btc', None, 'apply'),
+  ]
+  assert audit[1] == (await client.get('/api/task/idle/a/audit')).json()[0]
+  assert audit[3] == (await client.get('/api/stacks/btc/audit')).json()[1]
+  assert audit[3]['actor'] == 'ops'
+  newest = (await client.get('/api/audit?limit=2')).json()
+  assert newest == audit[:2]

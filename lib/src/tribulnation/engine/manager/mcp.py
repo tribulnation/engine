@@ -70,6 +70,12 @@ TOOLS = [
     'Engine status: processes, tasks and the re-apply on start.',
   ),
   Tool(
+    'list_audit',
+    'GET',
+    '/api/audit',
+    "Every stack's changes and every task's direct starts, restarts and stops together, newest first.",
+  ),
+  Tool(
     'list_stacks', 'GET', '/api/stacks', 'Every stack: its spec, status and live tasks.'
   ),
   Tool(

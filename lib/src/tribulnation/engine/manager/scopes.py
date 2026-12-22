@@ -31,6 +31,7 @@ SCOPES: dict[tuple[str, str], Scope] = {
   ('GET', '/api/debug/memory'): 'never',
   ('WS', '/api/ws'): 'read',
   ('GET', '/api/streams'): 'read',
+  ('GET', '/api/audit'): 'read',
   ('GET', '/api/processes'): 'read',
   ('POST', '/api/processes'): 'never',
   ('GET', '/api/markets'): 'read',

@@ -190,12 +190,14 @@ async def update(store: Store, row: int, entry: TaskAuditEntry, /):
 
 
 async def entries(
-  store: Store, process: str, id: str, /, *, limit: int = 50
+  store: Store, key: tuple[str, str] | None = None, /, *, limit: int = 50
 ) -> list[TaskAuditEntry]:
-  """A task's newest audit entries, newest first."""
+  """The newest audit entries of the task `key` (process, id), or of every task, newest first."""
+  where = '' if key is None else 'WHERE process=? AND task_id=? '
+  order = 'ts DESC, id DESC' if key is None else 'id DESC'
   async with store.conn.execute(
-    'SELECT entry FROM task_audit WHERE process=? AND task_id=? ORDER BY id DESC LIMIT ?',
-    (process, id, limit),
+    f'SELECT entry FROM task_audit {where}ORDER BY {order} LIMIT ?',
+    (*(key or ()), limit),
   ) as cur:
     rows = await cur.fetchall()
   return [entry_adapter.validate_json(row['entry']) for row in rows]
