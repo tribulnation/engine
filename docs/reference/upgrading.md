@@ -13,6 +13,16 @@
 
 What changes when you move an engine project or database from an older release.
 
+## From 0.16.1
+
+tribulnation-strategies 0.5.0 changes how `hedged-taker` and `hedged-maker` hedge (see Changed); their params are unchanged.
+
+Changed:
+
+1. **The hedger follows the venues' positions:** in tribulnation-strategies 0.5.0, `hedged-taker` and `hedged-maker` trade on `hedge` whatever leaves the positions on `market` and `hedge` unmatched, read from both venues at start and after every fill. They used to add up their fills and try once a second. A hedge stays in flight until `hedge`'s position shows its fill, so a position read that lags it does not get it hedged twice; this relies on position reads that do not go back in time. `hedged-maker`'s quote is cancelled before each hedge is placed; it used to be cancelled on the next book of `hedge`. A task whose position on `market` stays apart from the fills it counted for 7 seconds fails and restarts from the venue's position ([Hedged taker](../strategies/hedged_taker.md#hedging)).
+2. **An order of unknown outcome stays in flight:** an order whose fill the venue did not report within 5 seconds, or whose placement failed with an error other than `OrderRejected`, is never sent again and no timer gives it up. It is over once its market's position has moved its way, or, for the first, once the venue reports it final with no fill. Such a placement error no longer restarts the task. An order still in flight 6 seconds after placing it pauses the task, which logs one error and says in `paused` which order it is (quantity and market) and what to do (check both positions, then restart the task); it carries on by itself if the evidence arrives. While a hedge is in flight the taker reads no book and the maker places no quote, so a failed read of theirs does not restart the task. An unknown fill used to pause the task until restarted, whatever the positions showed. The taker counts a take's fill once `market`'s position shows it.
+3. **A stop logs a mismatch under the minimum as info:** when a task stops with the two positions apart by less than `hedge`'s minimum order size, it logs info. It used to log an error unless the task had stopped itself at the cap.
+
 ## From 0.16.0
 
 Upgrading to 0.16.1 needs no database change. The engine's `strategies` extra now requires tribulnation-strategies 0.4, which changes how `hedged-taker` and `hedged-maker` behave (see Changed); their params are unchanged. tribulnation-strategies 0.4.0 requires engine 0.16.1.

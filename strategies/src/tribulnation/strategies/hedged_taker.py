@@ -19,8 +19,10 @@ class HedgedTaker(Hedged[HedgedTakerParams], name='hedged-taker'):
 
   @Process.loop(every=1.0)
   async def take(self):
-    """Take with one confirmed `MARKET` order at the edge price if the limits allow, and hand its fill to the hedger."""
+    """Once the positions read hedged, take with one `MARKET` order at the edge price if the limits allow, count its fill once `market`'s position shows it and wake the hedger."""
     await self.live.wait()
+    if not self.hedged():
+      return
     book, hedge = await asyncio.gather(
       self.market.depth(levels=1), self.hedge.depth(levels=1)
     )
@@ -32,8 +34,9 @@ class HedgedTaker(Hedged[HedgedTakerParams], name='hedged-taker'):
       if (ours[0].price - price) * self.sign <= 0 and (
         qty := await self.order_qty(price)
       ):
-        filled = await self.place(self.params.market, qty=self.sign * qty, price=price)
+        filled = await self.place(
+          self.market, qty=self.sign * qty, price=price, held=self.position
+        )
         if filled:
           self.position += filled
-          self.unhedged -= filled
           self.hedger.wake()
