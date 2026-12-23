@@ -5,7 +5,16 @@ from decimal import Decimal
 import logging
 import time
 
-from tribulnation.engine import BaseParams, MarketId, Process, RestartPolicy, State
+from typing_extensions import Annotated
+
+from tribulnation.engine import (
+  BaseParams,
+  MarketId,
+  Process,
+  RestartPolicy,
+  State,
+  Unit,
+)
 
 
 class SpreadWatchParams(BaseParams):
@@ -13,7 +22,7 @@ class SpreadWatchParams(BaseParams):
 
   market: MarketId = 'hl::BTC'
   """Market whose order book to stream."""
-  wide_bps: Decimal = Decimal(10)
+  wide_bps: Annotated[Decimal, Unit('bps')] = Decimal(10)
   """Log at warning level while the spread is wider than this, in basis points of the mid."""
   log_every: timedelta = timedelta(seconds=10)
   """Time between log lines; the States update on every book."""

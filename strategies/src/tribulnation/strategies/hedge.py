@@ -12,9 +12,17 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 import asyncio
 
-from typing_extensions import AsyncIterable, Literal, TypeVar
+from typing_extensions import Annotated, AsyncIterable, Literal, TypeVar
 
-from tribulnation.engine import BaseParams, MarketId, Process, State, StopReason, Stream
+from tribulnation.engine import (
+  BaseParams,
+  MarketId,
+  Process,
+  State,
+  StopReason,
+  Stream,
+  Unit,
+)
 from tribulnation.sdk import OrderRejected, RateLimited
 from tribulnation.sdk.market import Book, Order, PerpMarket, Trade
 
@@ -46,15 +54,15 @@ class HedgedParams(BaseParams):
   """Market where each fill on `market` is hedged with a `MARKET` order."""
   side: Literal['buy', 'sell']
   """Side on `market`; the hedge takes the other side."""
-  max_notional: Decimal
+  max_notional: Annotated[Decimal, Unit(quote='market')]
   """Position on `market` to stop at, as notional in `side`'s direction at the current price, in `market`'s quote currency."""
-  order_notional: Decimal
+  order_notional: Annotated[Decimal, Unit(quote='market')]
   """Notional of each order, in `market`'s quote currency."""
-  slippage_bps: Decimal = Decimal(50)
+  slippage_bps: Annotated[Decimal, Unit('bps')] = Decimal(50)
   """Worst hedge price, in basis points beyond the hedge market's best price (50 is 0.5%)."""
-  edge_bps: Decimal = Decimal(10)
+  edge_bps: Annotated[Decimal, Unit('bps')] = Decimal(10)
   """Trade only at prices this far better than the hedge market's best price after both legs' fees, in basis points."""
-  max_margin_ratio: Decimal = Decimal('0.5')
+  max_margin_ratio: Annotated[Decimal, Unit('%')] = Decimal('0.5')
   """Pause while either venue's maintenance margin is above this share of its equity (1 is liquidation)."""
 
 
