@@ -19,7 +19,7 @@ from .lifecycle import (
 from .handle import Handle, BaseRequirement, Requirement, RequirementAll, Unavailable
 from .wake import wake_on
 from .uses import UndeclaredUse
-from .declare import TaskOf
+from .declare import TaskOf, Unit
 from .binding import Binding
 from .process import Process, BaseParams, Members, params_model, validate_params
 
@@ -56,6 +56,7 @@ __all__ = [
   'wake_on',
   'UndeclaredUse',
   'TaskOf',
+  'Unit',
   'Binding',
   'Process',
   'BaseParams',

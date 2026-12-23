@@ -1,4 +1,4 @@
-"""Loop and handler declarations and the `TaskOf` params marker (docs: concepts/processes.md#loops-and-handlers)."""
+"""Loop and handler declarations and the `TaskOf` and `Unit` params markers (docs: concepts/processes.md#loops-and-handlers)."""
 
 from typing_extensions import (
   TYPE_CHECKING,
@@ -57,6 +57,35 @@ class TaskOf:
   ) -> JsonSchemaValue:
     schema = handler(core_schema)
     return {**schema, 'format': 'task-id', 'process': self.process.name}
+
+
+@dataclass(frozen=True)
+class Unit:
+  """Names a params field's unit for the dashboard: `Annotated[Decimal, Unit('bps')]` (docs: concepts/processes.md#details).
+
+  It adds `"unit"` to the field's JSON schema: the name, or `{"quote": "market"}` for
+  `Unit(quote='market')`. It changes nothing at runtime: the value is stored and sent as is.
+
+  Raises:
+    ValueError: if both or neither of `name` and `quote` are given.
+  """
+
+  name: str | None = None
+  """What the dashboard shows by the value, such as `'bps'`, `'s'` or `'USDT'`. With `'%'` the value is a fraction, shown and typed as a percentage: 0.5 as 50%."""
+  quote: str | None = field(default=None, kw_only=True)
+  """Name of the model's `MarketId` field whose quote currency is the unit."""
+
+  def __post_init__(self):
+    if (self.name is None) == (self.quote is None):
+      raise ValueError(
+        "a Unit takes a name or a quote: Unit('bps'), Unit(quote='market')"
+      )
+
+  def __get_pydantic_json_schema__(
+    self, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+  ) -> JsonSchemaValue:
+    unit = {'quote': self.quote} if self.name is None else self.name
+    return {**handler(core_schema), 'unit': unit}
 
 
 class BoundLoop:
