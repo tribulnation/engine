@@ -19,21 +19,24 @@ class HedgedTaker(Hedged[HedgedTakerParams], name='hedged-taker'):
 
   @Process.loop(every=1.0)
   async def take(self):
-    """Take with one confirmed `MARKET` order at the edge price if the limits allow, and hand its fill to the hedger."""
+    """Once the positions read hedged, take with one `MARKET` order at the edge price if the limits allow, then wake the hedger."""
     await self.live.wait()
-    book, hedge = await asyncio.gather(
-      self.market.depth(levels=1), self.hedge.depth(levels=1)
-    )
-    ours = book.asks if self.sign > 0 else book.bids
-    theirs = hedge.bids if self.sign > 0 else hedge.asks
-    if ours and theirs:
-      price = self.edge_price(theirs[0].price)
-      await self.finish_at_cap(price)
-      if (ours[0].price - price) * self.sign <= 0 and (
-        qty := await self.order_qty(price)
-      ):
-        filled = await self.place(self.params.market, qty=self.sign * qty, price=price)
-        if filled:
-          self.position += filled
-          self.unhedged -= filled
+    if not self.hedged:
+      return
+    async with self.retried():
+      book, hedge = await asyncio.gather(
+        self.market.depth(levels=1), self.hedge.depth(levels=1)
+      )
+      ours = book.asks if self.sign > 0 else book.bids
+      theirs = hedge.bids if self.sign > 0 else hedge.asks
+      if ours and theirs:
+        price = self.edge_price(theirs[0].price)
+        await self.finish_at_cap(price)
+        if (ours[0].price - price) * self.sign <= 0 and (
+          qty := await self.order_qty(price)
+        ):
+          held, qty = self.position, self.sign * qty
+          # Expect it whole meanwhile, so the hedger can act on a fill before the answer.
+          self.position, self.hedged = held + qty, False
+          self.position = held + await self.place(self.market, qty=qty, price=price)
           self.hedger.wake()

@@ -13,6 +13,17 @@
 
 What changes when you move an engine project or database from an older release.
 
+## From 0.16.1
+
+tribulnation-strategies 0.5.0 changes how `hedged-taker` and `hedged-maker` hedge (see Changed); their params are unchanged.
+
+Changed:
+
+1. **The hedger follows the venues' positions:** in tribulnation-strategies 0.5.0, `hedged-taker` and `hedged-maker` trade on `hedge` whatever leaves the positions on `market` and `hedge` unmatched, read from both venues at start, after every fill and every 10 seconds. They used to add up their fills. Positions other than what the fills add up to are acted on only once they read the same for about 11 seconds, so one that lags a hedge does not get it hedged twice. `hedged-maker`'s quote is cancelled as soon as the positions are unmatched; it used to be cancelled on the next book of `hedge` ([Hedged taker](../strategies/hedged_taker.md#hedging)).
+2. **A hedge of unclear outcome is sent again:** a rate-limited order counts as not placed, like a rejected one. After any other placement error, no answer within 10 seconds or a fill the venue did not report, the positions are read again as in point 1, and what is still unmatched is hedged. An unknown fill no longer pauses the task until restarted. A hedge that lands after that is hedged twice for a while; it shows in the positions and is traded back. A task does not stop itself at `max_notional` within a minute of such an order.
+3. **Failed streams and calls no longer restart the task:** the quote is cancelled and the task tries again after 5 seconds, with the hedger running meanwhile. It restarts only if that cancel fails too.
+4. **A stop logs a mismatch under the minimum as info:** when a task stops with the two positions apart by less than `hedge`'s minimum order size, it logs info. It used to log an error unless the task had stopped itself at the cap.
+
 ## From 0.16.0
 
 Upgrading to 0.16.1 needs no database change. The engine's `strategies` extra now requires tribulnation-strategies 0.4, which changes how `hedged-taker` and `hedged-maker` behave (see Changed); their params are unchanged. tribulnation-strategies 0.4.0 requires engine 0.16.1.
