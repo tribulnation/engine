@@ -1,6 +1,5 @@
-"""`hedged-maker` on the engine's simulated venue: it rests a quote at the edge net of fees, publishes it, hedges each fill once, also when a position read lags the fill or its hedge, cancels the quote before a hedge and reads no margin while it is in flight, pauses with no quote while a hedge is in flight `RETRY` past `CONFIRM`, stops quoting while the legs are unmatched, stops the task at `max_notional` and cancels its market's orders at start and stop."""
+"""`hedged-maker` on the engine's simulated venue: it rests a quote at the edge net of fees, publishes it, hedges each fill once, also when a position read lags the fill or its hedge, cancels the quote and reads no margin while the legs are unmatched or a hedge is of unclear outcome, stops the task at `max_notional` and cancels its market's orders at start and stop."""
 
-from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 import asyncio
@@ -148,31 +147,29 @@ seconds = 1.5
     assert run.sim.position_at(B).size == -run.sim.position_at(A).size
 
 
-async def test_hedge_in_flight_past_confirm_pauses_with_no_quote(
+async def test_no_quote_while_a_hedge_of_unclear_outcome_is_checked(
   tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """A hedge whose placement fails and lands 3.5 s later is in flight all along: the task pauses saying what to do, with no quote resting, no other hedge placed and no margin read, so `b` failing its margin reads for 1.5 s restarts nothing, and stops once `b`'s position shows it."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
+  """After a hedge whose placement fails and never lands, nothing rests on `a` and no margin is read, so `b` failing its margin reads restarts nothing, until the positions read the same through `RECHECKS`; the hedge is then sent again and the task stops at the cap."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.7, 0.7))
+  monkeypatch.setattr(hedge, 'LATE', 0.5)
   fault = """
 [[sim.faults]]
-kind          = "ambiguous"
-account       = "b"
-method        = "place_order"
-applied       = "yes"
-applied_after = 3.5
-count         = 1
+kind    = "ambiguous"
+account = "b"
+method  = "place_order"
+applied = "no"
+count   = 1
 """
   async with simulate(config(tmp_path, size='1200', sim=fault)) as run:
     await run.until(lambda: len(run.sim.resting(A)) == 1)
     run.sim.set_basis(A, Decimal('-0.003'))
-    await run.until(lambda: run.state('hedged-maker', 'btc', 'paused') is not None)
+    await run.until(lambda: run.sim.position_at(A).size > 0)
+    await asyncio.sleep(0.3)
     run.sim.faults.add(
-      Fault(kind='outage', account='b', method='collateral', duration=1.5)
+      Fault(kind='outage', account='b', method='collateral', duration=0.7)
     )
-    await asyncio.sleep(1.5)
-    reason = run.state('hedged-maker', 'btc', 'paused')
-    assert f'on {B} in flight for more than 1.3 s' in reason
-    assert 'check both positions, then restart the task' in reason
+    await asyncio.sleep(0.7)
     assert run.sim.resting(A) == []
     assert not [e for e in run.sim.events if isinstance(e, Placed) and e.account == 'b']
     await run.until(lambda: run.status('hedged-maker', 'btc') == 'stopped')
@@ -182,30 +179,44 @@ count         = 1
     assert run.sim.position_at(B).size == -run.sim.position_at(A).size
 
 
-async def test_quote_is_cancelled_before_a_hedge_with_the_hedge_books_stalled(
-  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_partly_filled_quote_is_cancelled_before_the_hedge(tmp_path: Path):
+  """With `b`'s books stalled, half of the quote fills: the rest is cancelled before the fill is hedged, with no book to requote on."""
+  async with simulate(config(tmp_path)) as run:
+    await run.until(lambda: len(run.sim.resting(A)) == 1)
+    run.sim.faults.add(Fault(kind='stall', account='b', stream='depth', seconds=60))
+    [quote] = run.sim.resting(A)
+    market = run.sim.engine.markets[A]
+    half = Decimal('0.01')
+    run.sim.engine.fill(
+      market, market.orders[quote.id], qty=half, price=quote.price, maker=True
+    )
+    await run.until(
+      lambda: run.sim.position_at(B).size == -run.sim.position_at(A).size < 0
+    )
+    assert run.sim.resting(A) == []
+
+
+async def test_quote_is_cancelled_once_the_legs_are_unmatched_with_the_hedge_books_stalled(
+  tmp_path: Path,
 ):
-  """With `b`'s books stalled, a sale on `b` that is not the task's is bought back with a hedge whose placement fails and never lands: the quote is cancelled before that hedge is placed, so nothing rests on `a` while the task is paused."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
+  """With `b`'s books stalled, a sale on `b` that is not the task's cancels the quote at once, before the positions have read the same through `RECHECKS` and anything is hedged."""
   async with simulate(config(tmp_path)) as run:
     await run.until(lambda: len(run.sim.resting(A)) == 1)
     run.sim.faults.add(Fault(kind='stall', account='b', stream='depth', seconds=60))
     await run.sim.market_of('b', 'BTC').place_order(
       {'qty': Decimal('-0.01'), 'price': Decimal(59000), 'type': 'MARKET'}
     )
-    run.sim.faults.add(
-      Fault(kind='ambiguous', account='b', method='place_order', applied='no')
-    )
-    await run.until(lambda: run.state('hedged-maker', 'btc', 'paused') is not None)
-    assert run.sim.resting(A) == []
-    assert run.state('hedged-maker', 'btc', 'orders') == ()
+    await run.until(lambda: run.sim.resting(A) == [], timeout=1)
+    await run.until(lambda: run.state('hedged-maker', 'btc', 'orders') == ())
+    assert run.sim.position_at(B).size == Decimal('-0.01')
     assert run.attempt('hedged-maker', 'btc').number == 1
 
 
 async def test_hedge_leg_moving_alone_stops_quoting(
-  tmp_path: Path, caplog: pytest.LogCaptureFixture
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
   """A sale on `b` that is not the task's leaves the legs unmatched: with every hedge rejected, the quote is cancelled and none is placed, and the stop logs an error."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
   async with simulate(config(tmp_path)) as run:
     await run.until(lambda: len(run.sim.resting(A)) == 1)
     await run.sim.market_of('b', 'BTC').place_order(
@@ -274,3 +285,43 @@ seconds = 2
     assert run.sim.resting(A) == []
     await run.until(lambda: run.sim.position_at(B).size == -run.sim.position_at(A).size)
     assert run.sim.position_at(A).size == Decimal('0.02')
+
+
+async def test_leg_is_hedged_and_quoting_resumes_after_a_broken_stream(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+  """With `b`'s book stream failing for 3 s, a sale on `b` that is not the task's is still bought back, in the same attempt; the maker quotes again once the stream is back."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
+  monkeypatch.setattr(hedge, 'BACKOFF', 0.5)
+  outage = """
+[[sim.faults]]
+kind     = "outage"
+account  = "b"
+method   = "depth_stream"
+duration = 3
+"""
+  async with simulate(config(tmp_path, sim=outage)) as run:
+    await run.until(lambda: run.status('hedged-maker', 'btc') == 'running')
+    await run.sim.market_of('b', 'BTC').place_order(
+      {'qty': Decimal('-0.01'), 'price': Decimal(59000), 'type': 'MARKET'}
+    )
+    await run.until(lambda: run.sim.position_at(B).size == 0, timeout=3)
+    await run.until(lambda: len(run.sim.resting(A)) == 1)
+    assert run.attempt('hedged-maker', 'btc').number == 1
+
+
+async def test_rate_limited_quote_is_tried_again(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+  """A quote the venue rate-limits is placed again after `BACKOFF`, without a restart."""
+  monkeypatch.setattr(hedge, 'BACKOFF', 0.5)
+  fault = """
+[[sim.faults]]
+kind    = "rate_limit"
+account = "a"
+method  = "place_order"
+count   = 1
+"""
+  async with simulate(config(tmp_path, sim=fault)) as run:
+    await run.until(lambda: len(run.sim.resting(A)) == 1)
+    assert run.attempt('hedged-maker', 'btc').number == 1

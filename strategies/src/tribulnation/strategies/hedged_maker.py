@@ -30,18 +30,19 @@ class HedgedMaker(Hedged[HedgedMakerParams], name='hedged-maker'):
   def on_fill(self, qty: Decimal):
     """Count the fill."""
     self.position += qty
+    self.hedged = False
 
-  @Process.loop()
+  @Process.loop(every=1.0)
   async def quote(self):
     """Requote on every book of `hedge`."""
     await self.live.wait()
-    async with self.hedge.depth_stream(levels=1) as books:
+    async with self.retried(), self.hedge.depth_stream(levels=1) as books:
       async for book in books:
         await self.requote(book)
 
   async def requote(self, book: Book):
     """Keep the quote while nothing filled and its price is within `requote_bps`; else cancel it and quote again while the limits allow. No quote and no read until the positions read hedged."""
-    if not self.hedged():
+    if not self.hedged or not self.live.is_set():
       return await self.cancel()
     best = book.bids if self.sign > 0 else book.asks
     price = self.edge_price(best[0].price) if best else None

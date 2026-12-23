@@ -1,4 +1,4 @@
-"""`hedged-taker` on the engine's simulated venue: it takes at an edge net of fees up to `max_notional` and stops there, takes a remainder under the minimum with the last order, hedges each take with one confirmed order, before its fill is streamed, hedges only the rest of a partial fill, hedges a leg left unhedged at start, trades back what else moves the hedge leg, keeps an order in flight until its position shows it or the venue reports it unfilled, paused `RETRY` past `CONFIRM` whatever it waits for and never sent twice, reads no book while a hedge is in flight, starts again from the venue position when a fill was never counted, exits, respects margin, resumes from the venue position after a restart and logs what a stop leaves unhedged."""
+"""`hedged-taker` on the engine's simulated venue: it takes at an edge net of fees up to `max_notional` and stops there, takes a remainder under the minimum with the last order, hedges each take once, before its fill is streamed or its order answered, hedges only the rest of a partial fill, sends a rate-limited hedge again, does not stop itself while one of unclear outcome may land, sends it again only once the positions read the same through `RECHECKS`, trades back a hedge that landed twice or anything else that moves a leg, exits, respects margin, resumes from the venue position after a restart and logs what a stop leaves unhedged."""
 
 from typing_extensions import Any
 from datetime import timedelta
@@ -101,11 +101,6 @@ def placed(run: Run, account: str) -> list[Placed]:
   return [e for e in run.sim.events if isinstance(e, Placed) and e.account == account]
 
 
-def paused(run: Run) -> str | None:
-  """Why the task opens no new risk, if it says so."""
-  return run.state('hedged-taker', 'btc', 'paused')
-
-
 def account(name: str, /, *, market: dict[str, str] = {}, **settings: Any) -> Overrides:
   """Changes account `name` of the loaded config, and its BTC market with `market`."""
 
@@ -116,6 +111,12 @@ def account(name: str, /, *, market: dict[str, str] = {}, **settings: Any) -> Ov
     return data
 
   return override
+
+
+@pytest.fixture(autouse=True)
+def stop_soon(monkeypatch: pytest.MonkeyPatch):
+  """Lets a task stop itself soon after an order of unclear outcome."""
+  monkeypatch.setattr(hedge, 'LATE', 0.5)
 
 
 async def test_takes_up_to_size_and_hedges_each_take_once(tmp_path: Path):
@@ -225,18 +226,28 @@ count    = 1
     assert run.sim.position_at(B).size == -take.qty
 
 
-async def test_leg_left_unhedged_at_start_is_hedged(tmp_path: Path):
-  """Starting with 0.02 long on `a` and nothing on `b`, it sells 0.02 on `b` with one order before anything else."""
-  cfg = config(tmp_path, basis_b='0', position='0.02')
+async def test_leg_left_unhedged_at_start_is_hedged_at_once(tmp_path: Path):
+  """Starting with 0.02 long on `a` and nothing on `b`, it sells 0.02 on `b` with one order before anything else, also with `a`'s trades stream down."""
+  fault = """
+[[sim.faults]]
+kind = "outage"
+account = "a"
+method = "trades_stream"
+"""
+  cfg = config(tmp_path, basis_b='0', position='0.02', sim=fault)
   async with simulate(cfg, account('b', market={'position': '0'})) as run:
     await run.until(lambda: run.sim.position_at(B).size == Decimal('-0.02'))
     await asyncio.sleep(1.5)
     assert [(o.side, o.qty) for o in placed(run, 'b')] == [(-1, Decimal('0.02'))]
     assert placed(run, 'a') == []
+    assert run.attempt('hedged-taker', 'btc').number == 1
 
 
-async def test_hedge_leg_moved_by_more_than_the_hedge_is_traded_back(tmp_path: Path):
-  """With `b` answering the hedge 1 s late and 0.005 more sold on `b` meanwhile, the hedger sees its fill in the position, reads again and buys the 0.005 back."""
+async def test_hedge_leg_moved_by_more_than_the_hedge_is_traded_back(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+  """With `b` answering the hedge 1 s late and 0.005 more sold on `b` meanwhile, the positions are not what the hedge leaves: it buys the 0.005 back once they read the same through `RECHECKS`."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
   latency = """
 [[sim.faults]]
 kind    = "latency"
@@ -260,62 +271,79 @@ seconds = 1
 async def test_failed_hedge_placement_that_lands_late_is_hedged_once(
   tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """A hedge whose placement fails and lands 3.5 s later, long after `CONFIRM`, is in flight all along: the task pauses saying what to do, places no other hedge and reads no book, so `b` failing its book reads for 1.5 s restarts nothing, and carries on by itself once `b`'s position shows it."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
+  """A hedge whose placement fails and lands 1.6 s later, after `RETRY` and while the positions are read again, is not sent again, also when a read of the positions fails meanwhile."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 1.2, 1.2))
+  monkeypatch.setattr(hedge, 'BACKOFF', 0.3)
   fault = """
 [[sim.faults]]
-kind          = "ambiguous"
-account       = "b"
-method        = "place_order"
-applied       = "yes"
-applied_after = 3.5
-count         = 1
-"""
-  async with simulate(config(tmp_path, size='1200', sim=fault)) as run:
-    await run.until(lambda: paused(run) is not None)
-    assert f'on {B} in flight for more than 1.3 s' in paused(run)
-    run.sim.faults.add(Fault(kind='outage', account='b', method='depth', duration=1.5))
-    await asyncio.sleep(1.5)
-    assert placed(run, 'b') == []
-    await run.until(lambda: paused(run) is None)
-    await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
-    assert run.attempt('hedged-taker', 'btc').number == 1
-    assert [o.qty for o in placed(run, 'b')] == [o.qty for o in placed(run, 'a')]
-    assert run.sim.position_at(B).size == -run.sim.position_at(A).size
-
-
-async def test_failed_hedge_placement_that_never_lands_pauses_until_restarted(
-  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-):
-  """A hedge whose placement fails and never lands stays in flight: past `CONFIRM` the task logs one error and pauses saying what to do, sends no second hedge and does not stop at the cap; a restart reads the positions afresh and hedges."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
-  fault = """
-[[sim.faults]]
-kind    = "ambiguous"
+kind = "ambiguous"
 account = "b"
-method  = "place_order"
-applied = "no"
-count   = 1
+method = "place_order"
+applied = "yes"
+applied_after = 1.6
+count = 1
 """
   async with simulate(config(tmp_path, size='1200', sim=fault)) as run:
-    await run.until(lambda: paused(run) is not None)
-    await asyncio.sleep(1.5)
-    assert 'check both positions, then restart the task' in paused(run)
-    assert len([r for r in caplog.records if r.levelno >= logging.ERROR]) == 1
-    assert placed(run, 'b') == []
-    assert run.status('hedged-taker', 'btc') == 'running'
-    assert run.attempt('hedged-taker', 'btc').number == 1
-    await run.kill('hedged-taker', 'btc')
+    await run.until(lambda: run.sim.position_at(A).size > 0)
+    run.sim.faults.add(Fault(kind='outage', account='b', method='position', count=1))
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
+    assert run.attempt('hedged-taker', 'btc').number == 1
     assert [o.qty for o in placed(run, 'b')] == [o.qty for o in placed(run, 'a')]
     assert run.sim.position_at(B).size == -run.sim.position_at(A).size
 
 
-async def test_hedge_leg_moved_the_other_way_in_flight_pauses(
+async def test_failed_hedge_placement_that_never_lands_is_sent_again(
   tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """With `b` answering the hedge 1 s late and 0.005 bought on `b` meanwhile, `b`'s position never shows the whole fill: the task pauses naming the order and sends no other hedge; a restart sells the 0.005."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
+  """Two hedges in a row whose placement fails and never lands are each sent again only once the positions read the same through all `RECHECKS`, with nobody stepping in."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 1.0, 1.0))
+  fault = """
+[[sim.faults]]
+kind = "ambiguous"
+account = "b"
+method = "place_order"
+applied = "no"
+count = 2
+"""
+  async with simulate(config(tmp_path, size='1200', sim=fault)) as run:
+    await run.until(lambda: run.sim.position_at(A).size > 0)
+    await asyncio.sleep(3.8)
+    assert placed(run, 'b') == []
+    await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
+    assert run.attempt('hedged-taker', 'btc').number == 1
+    assert [o.qty for o in placed(run, 'b')] == [o.qty for o in placed(run, 'a')]
+    assert run.sim.position_at(B).size == -run.sim.position_at(A).size
+
+
+async def test_positions_that_change_start_the_count_again(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+  """After a hedge that never lands, `b`'s position changing halfway through `RECHECKS` starts them again: nothing is sent until the new positions have read the same through all of them."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.8, 0.8))
+  fault = """
+[[sim.faults]]
+kind = "ambiguous"
+account = "b"
+method = "place_order"
+applied = "no"
+count = 1
+"""
+  async with simulate(config(tmp_path, size='1200', sim=fault)) as run:
+    await run.until(lambda: run.sim.position_at(A).size > 0)
+    await asyncio.sleep(1.3)
+    run.sim.set_position(B, Decimal('-0.005'))
+    await asyncio.sleep(1.2)
+    assert placed(run, 'b') == []
+    await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
+    [take], [rest] = placed(run, 'a'), placed(run, 'b')
+    assert rest.qty == take.qty - Decimal('0.005')
+
+
+async def test_hedge_leg_moved_the_other_way_in_flight_is_hedged_again(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+  """With `b` answering the hedge 1 s late and 0.005 bought on `b` meanwhile, it sells the 0.005 once the positions read the same through `RECHECKS`."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
   latency = """
 [[sim.faults]]
 kind    = "latency"
@@ -327,41 +355,58 @@ seconds = 1
   async with simulate(config(tmp_path, size='1200', sim=latency)) as run:
     await run.until(lambda: run.sim.position_at(B).size < 0)
     run.sim.set_position(B, run.sim.position_at(B).size + Decimal('0.005'))
-    await run.until(lambda: paused(run) is not None)
-    [first] = placed(run, 'b')
-    assert f'order of -{first.qty} on {B} in flight' in paused(run)
-    await asyncio.sleep(1.5)
-    assert placed(run, 'b') == [first]
-    assert run.status('hedged-taker', 'btc') == 'running'
-    await run.kill('hedged-taker', 'btc')
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
+    [take] = placed(run, 'a')
     assert [(o.side, o.qty) for o in placed(run, 'b')] == [
-      (-1, first.qty),
+      (-1, take.qty),
       (-1, Decimal('0.005')),
     ]
     assert run.sim.position_at(B).size == -run.sim.position_at(A).size
 
 
-async def test_hedge_placement_that_does_not_answer_pauses(
+async def test_hedge_that_lands_after_it_was_sent_again_is_traded_back(
   tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """With `b` holding the hedge placement back for 2 s, the task pauses `RETRY` past `CONFIRM` after placing it, before `b` has answered or applied it; once the hedge fills, it carries on by itself."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
+  """The last hedge before the cap fails its placement and lands 3 s later, once it was given up and sent again: the task has not stopped yet, sees `b` hedged twice, buys the excess back and then stops."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
+  monkeypatch.setattr(hedge, 'LATE', 5.0)
+  fault = """
+[[sim.faults]]
+kind = "ambiguous"
+account = "b"
+method = "place_order"
+applied = "yes"
+applied_after = 3.0
+count = 1
+"""
+  async with simulate(config(tmp_path, size='1200', sim=fault)) as run:
+    await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
+    [take] = placed(run, 'a')
+    sides = [(o.side, o.qty) for o in placed(run, 'b')]
+    assert sides == [(-1, take.qty), (-1, take.qty), (1, take.qty)]
+    assert run.sim.position_at(B).size == -take.qty
+    assert run.attempt('hedged-taker', 'btc').number == 1
+
+
+async def test_hedge_placement_that_does_not_answer_is_sent_again(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+  """With `b` never answering the hedge placement, it is given up after `TIMEOUT` and sent again once the positions read the same through `RECHECKS`."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
+  monkeypatch.setattr(hedge, 'TIMEOUT', 0.5)
   latency = """
 [[sim.faults]]
 kind    = "latency"
 account = "b"
 method  = "place_order"
-seconds = 2
+seconds = 60
 count   = 1
 """
   async with simulate(config(tmp_path, size='1200', sim=latency)) as run:
-    await run.until(lambda: paused(run) is not None)
-    assert f'on {B} in flight for more than 1.3 s' in paused(run)
-    assert placed(run, 'b') == []
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
     assert run.attempt('hedged-taker', 'btc').number == 1
     assert [o.qty for o in placed(run, 'b')] == [o.qty for o in placed(run, 'a')]
+    assert run.sim.position_at(B).size == -run.sim.position_at(A).size
 
 
 async def test_hedge_that_starts_while_the_taker_reads_stops_the_take(tmp_path: Path):
@@ -388,70 +433,104 @@ seconds = 2
 
 
 async def test_finished_orders_the_venues_no_longer_find_are_read_from_the_positions(
-  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """With both venues reporting no fill and answering `None` for a finished order, each take and each hedge is over once its position shows it: every take is hedged once, with no pause and no restart."""
+  """With both venues reporting no fill, the positions show each take and each hedge whole: every take is hedged once, with no wait and no restart."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (60.0,))
   monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
   monkeypatch.setattr(matching, 'FINISHED_KEPT', 0)
   cfg = config(tmp_path, size='2400', reports_fill='false')
   async with simulate(cfg, account('a', reports_fill=False)) as run:
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
     assert run.attempt('hedged-taker', 'btc').number == 1
-    assert len(placed(run, 'a')) == 2
     assert [o.qty for o in placed(run, 'b')] == [o.qty for o in placed(run, 'a')]
     assert run.sim.position_at(B).size == -run.sim.position_at(A).size
-  assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(placed(run, 'a')) == 2
 
 
-async def test_failing_order_lookup_keeps_the_hedge_in_flight(
+async def test_rate_limited_hedge_is_sent_again_after_a_pause(
   tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """With `b` reporting no fill, failing every order lookup and its position reads 1.5 s behind, the hedge stays in flight with the task paused and not restarted; once `b`'s position shows it, the task carries on with one hedge placed."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
-  faults = """
+  """A hedge the venue rate-limits was not placed: it is sent again after `BACKOFF` and `RETRY`, without waiting for `RECHECKS`."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (60.0,))
+  monkeypatch.setattr(hedge, 'BACKOFF', 1.0)
+  fault = """
 [[sim.faults]]
-kind    = "outage"
+kind = "rate_limit"
 account = "b"
-method  = "query_order"
-
-[[sim.faults]]
-kind    = "read_lag"
-account = "b"
-method  = "position"
-seconds = 1.5
+method = "place_order"
+count = 1
 """
-  cfg = config(tmp_path, size='1200', reports_fill='false', sim=faults)
-  async with simulate(cfg) as run:
-    await run.until(lambda: paused(run) is not None)
-    [first] = placed(run, 'b')
-    assert f'order of -{first.qty} on {B} in flight' in paused(run)
+  async with simulate(config(tmp_path, size='1200', sim=fault)) as run:
+    await run.until(lambda: run.sim.position_at(A).size > 0)
+    await asyncio.sleep(1.5)
+    assert placed(run, 'b') == []
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
     assert run.attempt('hedged-taker', 'btc').number == 1
-    assert placed(run, 'b') == [first]
+    assert [o.qty for o in placed(run, 'b')] == [o.qty for o in placed(run, 'a')]
     assert run.sim.position_at(B).size == -run.sim.position_at(A).size
 
 
-async def test_unknown_hedge_the_venue_reports_unfilled_is_sent_again(
+async def test_killed_with_a_hedge_in_flight_trades_back_the_double(
   tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """A hedge that fills nothing, on a venue that reports no fill and answers the lookup late, is unknown until `b` reports it final with no fill; it is then sent again and fills."""
+  """A restart forgets a hedge in flight and hedges at once; when the first one lands too, the excess is bought back."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
+  fault = """
+[[sim.faults]]
+kind = "ambiguous"
+account = "b"
+method = "place_order"
+applied = "yes"
+applied_after = 2.5
+count = 1
+"""
+  async with simulate(config(tmp_path, sim=fault)) as run:
+    await run.until(lambda: run.sim.position_at(A).size > 0)
+    run.sim.set_basis(B, Decimal(0))
+    held = run.sim.position_at(A).size
+    await run.kill('hedged-taker', 'btc')
+    await run.until(lambda: run.sim.position_at(B).size == -held)
+    await run.until(lambda: run.sim.position_at(B).size == -2 * held)
+    await run.until(lambda: run.sim.position_at(B).size == -held)
+    assert run.sim.position_at(A).size == held
+
+
+async def test_error_with_a_slow_shutdown_restarts_and_hedges(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+  """With `a` failing a book read and the cancel after it, then holding the shutdown's cancel back, the shutdown gives up within its budget, so the task restarts instead of staying stopped."""
+  monkeypatch.setattr(hedge.Hedged, 'shutdown_timeout', 2.5)
+  monkeypatch.setattr(hedge, 'BACKOFF', 0.2)
+  async with simulate(config(tmp_path, basis_b='0')) as run:
+    await run.until(lambda: run.status('hedged-taker', 'btc') == 'running')
+    run.sim.faults.add(
+      Fault(
+        kind='latency', account='a', method='cancel_open_orders', seconds=60, count=1
+      )
+    )
+    run.sim.faults.add(
+      Fault(kind='outage', account='a', method='cancel_open_orders', count=1)
+    )
+    run.sim.faults.add(Fault(kind='outage', account='a', method='depth', count=1))
+    await run.until(lambda: run.attempt('hedged-taker', 'btc').number == 2)
+
+
+async def test_unknown_hedge_that_filled_nothing_is_sent_again(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+  """A hedge that fills nothing, on a venue that reports no fill, is sent again once the positions read the same through `RECHECKS`."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
   monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
-  faults = """
+  fault = """
 [[sim.faults]]
 kind     = "partial"
 account  = "b"
 method   = "place_order"
 fraction = "0"
 count    = 1
-
-[[sim.faults]]
-kind    = "latency"
-account = "b"
-method  = "query_order"
-seconds = 1.5
-count   = 2
 """
-  cfg = config(tmp_path, size='1200', reports_fill='false', sim=faults)
+  cfg = config(tmp_path, size='1200', reports_fill='false', sim=fault)
   async with simulate(cfg) as run:
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
     assert run.attempt('hedged-taker', 'btc').number == 1
@@ -460,25 +539,20 @@ count   = 2
     assert run.sim.position_at(B).size == -take.qty
 
 
-async def test_unknown_hedge_the_venue_reports_filled_is_not_sent_again(
+async def test_unknown_hedge_a_lagging_read_misses_is_not_sent_again(
   tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """A hedge whose fill `b` does not report, with the order lookups failing until `CONFIRM` is over and `b`'s position reads 1.5 s behind, is then reported final and filled: it stays in flight until the position shows it, and one hedge is placed."""
+  """A hedge whose fill `b` does not report, with `b`'s position reads 1 s behind, is not sent again: the read that shows it comes within `RECHECKS`."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 1.0, 1.0))
   monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
-  faults = """
-[[sim.faults]]
-kind    = "outage"
-account = "b"
-method  = "query_order"
-count   = 2
-
+  lag = """
 [[sim.faults]]
 kind    = "read_lag"
 account = "b"
 method  = "position"
-seconds = 1.5
+seconds = 1
 """
-  cfg = config(tmp_path, size='1200', reports_fill='false', sim=faults)
+  cfg = config(tmp_path, size='1200', reports_fill='false', sim=lag)
   async with simulate(cfg) as run:
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
     assert run.attempt('hedged-taker', 'btc').number == 1
@@ -489,33 +563,50 @@ seconds = 1.5
 async def test_failed_take_that_lands_late_is_counted_and_hedged_once(
   tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """A take whose placement fails and lands 1.5 s later is in flight all along: the task pauses saying what to do and takes no more; once `a`'s position shows it, it is counted toward `max_notional` and hedged once."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
+  """A take whose placement fails and lands 1 s later, while the positions are read again, is counted toward `max_notional` and hedged once, with no other take."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 1.0, 1.0))
   fault = """
 [[sim.faults]]
 kind          = "ambiguous"
 account       = "a"
 method        = "place_order"
 applied       = "yes"
-applied_after = 1.5
+applied_after = 1.0
 count         = 1
 """
   async with simulate(config(tmp_path, size='1200', sim=fault)) as run:
-    await run.until(lambda: paused(run) is not None)
-    assert f'on {A} in flight' in paused(run)
-    assert placed(run, 'a') == []
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
     assert run.attempt('hedged-taker', 'btc').number == 1
-    assert len(placed(run, 'a')) == 1
     assert [o.qty for o in placed(run, 'b')] == [o.qty for o in placed(run, 'a')]
     assert run.sim.position_at(B).size == -run.sim.position_at(A).size
+    assert len(placed(run, 'a')) == 1
 
 
-async def test_take_answered_late_does_not_fail_the_task(
-  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+async def test_failed_take_that_never_lands_is_not_counted(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """With `a` answering the take 3 s late, its fill is hedged from the positions at once; the take is in flight and the task paused until the answer, with no restart for a fill not counted yet."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
+  """A take whose placement fails and never lands is not counted once the positions read the same through `RECHECKS`: it takes again, up to `max_notional`."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
+  fault = """
+[[sim.faults]]
+kind          = "ambiguous"
+account       = "a"
+method        = "place_order"
+applied       = "no"
+count         = 1
+"""
+  async with simulate(config(tmp_path, size='1200', sim=fault)) as run:
+    await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
+    assert run.attempt('hedged-taker', 'btc').number == 1
+    assert [o.qty for o in placed(run, 'b')] == [o.qty for o in placed(run, 'a')]
+    assert run.sim.position_at(B).size == -run.sim.position_at(A).size
+    assert len(placed(run, 'a')) == 1
+
+
+async def test_take_answered_late_is_hedged_at_once(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+  """With `a` answering the take 3 s late, its fill is hedged from the positions within a second, and nothing more is taken."""
   latency = """
 [[sim.faults]]
 kind    = "latency"
@@ -526,53 +617,44 @@ seconds = 3
 count   = 1
 """
   async with simulate(config(tmp_path, size='1200', sim=latency)) as run:
-    await run.until(lambda: paused(run) is not None)
-    assert f'on {A} in flight' in paused(run)
-    assert run.sim.position_at(B).size == -run.sim.position_at(A).size < 0
+    await run.until(lambda: run.sim.position_at(A).size > 0)
+    await run.until(
+      lambda: run.sim.position_at(B).size == -run.sim.position_at(A).size, timeout=1
+    )
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
     assert run.attempt('hedged-taker', 'btc').number == 1
-    assert 'its fills add up' not in caplog.text
-    assert len(placed(run, 'a')) == len(placed(run, 'b')) == 1
+    assert [o.qty for o in placed(run, 'b')] == [o.qty for o in placed(run, 'a')]
+    assert run.sim.position_at(B).size == -run.sim.position_at(A).size
+    assert len(placed(run, 'a')) == 1
 
 
-async def test_hedge_that_fills_keeps_the_pause_of_a_take_in_flight(
-  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+async def test_hedge_leg_moved_without_a_fill_is_hedged(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """While the task is paused for a take that never lands, a sale on `b` that is not the task's is bought back; that hedge leaves the take's pause in place, and its error is logged once."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
-  fault = """
-[[sim.faults]]
-kind    = "ambiguous"
-account = "a"
-method  = "place_order"
-applied = "no"
-count   = 1
-"""
-  async with simulate(config(tmp_path, sim=fault)) as run:
-    await run.until(lambda: paused(run) is not None)
-    await run.sim.market_of('b', 'BTC').place_order(
-      {'qty': Decimal('-0.01'), 'price': Decimal(59000), 'type': 'MARKET'}
-    )
-    await run.until(lambda: len(placed(run, 'b')) == 2)
-    await asyncio.sleep(1.5)
-    assert run.sim.position_at(B).size == 0
-    assert f'on {A} in flight' in paused(run)
-    assert len([r for r in caplog.records if r.levelno >= logging.ERROR]) == 1
+  """Read as hedged at 0.03, then 0.01 of `b`'s position gone with no fill streamed: the next read, `RECONCILE` later, finds it and it is sold again."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
+  monkeypatch.setitem(vars(hedge.Hedged.hedger), 'every', 0.5)
+  async with simulate(config(tmp_path, basis_b='0', position='0.03')) as run:
+    await run.until(lambda: run.status('hedged-taker', 'btc') == 'running')
+    await asyncio.sleep(0.3)
+    run.sim.set_position(B, Decimal('-0.02'))
+    await run.until(lambda: run.sim.position_at(B).size == Decimal('-0.03'))
+    assert [(o.side, o.qty) for o in placed(run, 'b')] == [(-1, Decimal('0.01'))]
 
 
-async def test_fill_no_take_returned_fails_the_task(
-  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+async def test_fill_no_take_returned_is_hedged_and_counted(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-  """A buy on `a` that no take of the task returned is hedged from the positions; its fills no longer add up to `a`'s position, so the task fails, to start again from the venue's."""
-  monkeypatch.setattr(hedge, 'CONFIRM', timedelta(milliseconds=300))
+  """A buy on `a` that is not the task's is hedged once the positions read the same through `RECHECKS`, and counts toward `max_notional`: 0.05 is held at the cap, so the task stops."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
   async with simulate(config(tmp_path, basis_b='0', position='0.03')) as run:
     await run.until(lambda: run.status('hedged-taker', 'btc') == 'running')
     await run.sim.market_of('a', 'BTC').place_order(
-      {'qty': Decimal('0.01'), 'price': Decimal(61000), 'type': 'MARKET'}
+      {'qty': Decimal('0.02'), 'price': Decimal(61000), 'type': 'MARKET'}
     )
-    await run.until(lambda: run.sim.position_at(B).size == Decimal('-0.04'))
-    await run.until(lambda: 'its fills add up to 0.03' in caplog.text)
-    await run.until(lambda: run.status('hedged-taker', 'btc') != 'running')
+    await run.until(lambda: run.sim.position_at(B).size == Decimal('-0.05'))
+    await run.until(lambda: run.status('hedged-taker', 'btc') == 'stopped')
+    assert run.attempt('hedged-taker', 'btc').number == 1
 
 
 async def test_margin_caps_size(tmp_path: Path):
@@ -615,9 +697,10 @@ async def test_restart_does_not_trade_size_twice(
 
 
 async def test_rejected_hedge_blocks_new_takes(
-  tmp_path: Path, caplog: pytest.LogCaptureFixture
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
   """With every hedge rejected, the first take's hedge is retried once a second, across a kill, and nothing more is taken."""
+  monkeypatch.setattr(hedge, 'RECHECKS', (0.2, 0.5, 0.5))
   fault = """
 [[sim.faults]]
 kind    = "reject"
@@ -653,7 +736,7 @@ method  = "place_order"
     taken = run.sim.position_at(A).size
   [error] = [r for r in caplog.records if r.levelno >= logging.ERROR]
   assert f'stopped with {taken} on {A}' in error.getMessage()
-  assert 'hedge the rest by hand' in error.getMessage()
+  assert 'the next start hedges the rest' in error.getMessage()
 
 
 async def test_stop_after_the_hedge_leg_moved_logs_an_error(

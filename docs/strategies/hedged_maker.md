@@ -24,7 +24,7 @@ tn engine task start hedged-maker btc -p market=hl::BTC -p hedge=lighter::BTC -p
 > The strategy treats its two markets on the account as its own. Don't hold other positions or orders on `market` or `hedge` in that account while it runs: it trades on `hedge` whatever leaves the two positions unmatched, at start and after every fill, and cancels every open order on `market` when it starts and stops.
 
 > [!NOTE]
-> Every order is placed with `place_order(confirm=)` (SDK 5), so its fill is known or explicitly unknown.
+> Every hedge is placed with `place_order(confirm=)` (SDK 5), so its fill is known or explicitly unknown.
 
 ## Params
 
@@ -47,14 +47,14 @@ The edge is net of fees: the quote also clears the account's maker fee on `marke
 | Member | What it is |
 | --- | --- |
 | `orders` | The resting quote, if any: id, price, signed quantity |
-| `paused` | Why it opens no new risk (tight margin, or a hedge in flight for more than 6 seconds, with what to do); empty while it may |
+| `paused` | Why it opens no new risk (tight margin); empty while it may |
 | `fills` (Stream) | Fills on both markets, with price, signed quantity, maker flag and time |
 
 ## How it behaves
 
 1. On every book of `hedge` it works out the quote: buying, `edge_bps` plus both fees under `hedge`'s best bid, rounded down to the tick; selling, as far over its best ask, rounded up. A quote already resting within `requote_bps` of that price stays; otherwise it is cancelled and placed again, post-only. A post-only quote that would cross `market`'s book is refused by the venue and tried again on the next book.
 2. The quote is `order_notional` worth, or all that is left of `max_notional` when the rest would be under `market`'s minimum order, cut to the [margin limits](hedged_taker.md#margin), which are the same as `hedged-taker`'s. `max_notional` is a target position, read from the venue at start and then moved by each fill, so a restart carries on from what the account holds; the other `side` with a lower `max_notional` exits. Once nothing is left to quote and every fill is hedged, the task stops itself, as `stopped`, and the stop cancels the quote.
-3. Each fill of the quote, from the trades stream of `market`, is hedged on `hedge` as described in [Hedging](hedged_taker.md#hedging). The hedger cancels the quote before it places a hedge, so none rests while a hedge is in flight, also when `hedge`'s books have stopped coming. Until the two positions read as hedged again, the maker places no quote and reads nothing from the venues; on each book it only cancels a quote that was on its way when the hedger cancelled. The first book after that places a new quote; `orders` follows. Before placing a new quote it reads the position from the venue, and waits while a fill has not yet come through the trades stream, so a late fill is never quoted over.
+3. Each fill of the quote, from the trades stream of `market`, is hedged on `hedge` as described in [Hedging](hedged_taker.md#hedging). The hedger cancels the quote before it hedges, so none rests while the positions are unmatched, also when `hedge`'s books have stopped coming. Until the two positions read as hedged again, the maker places no quote and reads nothing from the venues; on each book it only cancels a quote that was on its way when the hedger cancelled. The first book after that places a new quote; `orders` follows. Before placing a new quote it reads the position from the venue, and waits while a fill has not yet come through the trades stream, so a late fill is never quoted over.
 4. Starting and stopping the task cancel every open order on `market` (see [Hedging](hedged_taker.md#hedging)).
 
 ## Source
@@ -94,18 +94,19 @@ class HedgedMaker(Hedged[HedgedMakerParams], name='hedged-maker'):
   def on_fill(self, qty: Decimal):
     """Count the fill."""
     self.position += qty
+    self.hedged = False
 
-  @Process.loop()
+  @Process.loop(every=1.0)
   async def quote(self):
     """Requote on every book of `hedge`."""
     await self.live.wait()
-    async with self.hedge.depth_stream(levels=1) as books:
+    async with self.retried(), self.hedge.depth_stream(levels=1) as books:
       async for book in books:
         await self.requote(book)
 
   async def requote(self, book: Book):
     """Keep the quote while nothing filled and its price is within `requote_bps`; else cancel it and quote again while the limits allow. No quote and no read until the positions read hedged."""
-    if not self.hedged():
+    if not self.hedged or not self.live.is_set():
       return await self.cancel()
     best = book.bids if self.sign > 0 else book.asks
     price = self.edge_price(best[0].price) if best else None

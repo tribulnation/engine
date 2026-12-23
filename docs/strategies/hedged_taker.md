@@ -47,27 +47,28 @@ The edge is net of fees: a take also clears the account's taker fees on both leg
 
 | Member | What it is |
 | --- | --- |
-| `paused` | Why it opens no new risk (tight margin, or an order in flight for more than 6 seconds, with what to do); empty while it may |
+| `paused` | Why it opens no new risk (tight margin); empty while it may |
 | `fills` (Stream) | Fills on both markets, with price, signed quantity, maker flag and time |
 
 ## How it behaves
 
 1. Every second, while the two positions read as hedged (see [Hedging](#hedging)), it reads both books. Buying, it sends a `MARKET` buy on `market` with a worst price `edge_bps` plus both taker fees under `hedge`'s best bid, if `market`'s best ask is at or under it; selling mirrors this. A `MARKET` order never rests and never fills worse than its price, so every fill keeps the edge.
 2. Each order is `order_notional` worth, or all that is left of `max_notional` when the rest would be under `market`'s minimum order, cut to the [margin limits](#margin). `max_notional` is a target position: buying with `max_notional = 5000` stops once the long on `market` is worth 5000. Once nothing is left to take and every fill is hedged, the task stops itself, as `stopped`. The position is read from the venue at start, so a restart, or a new task on the same markets, carries on from what the account holds and never trades `max_notional` twice.
-3. The order is confirmed: the call waits up to 5 seconds for its final fill. The take is then in flight until `market`'s position shows that fill (see [Hedging](#hedging)), which is counted toward `max_notional` and wakes the hedger. Until the hedger has read the two positions as hedged, the taker sends no order and reads nothing from the venues.
+3. The order is confirmed: the call waits up to 5 seconds for its final fill, which is counted toward `max_notional` and wakes the hedger. Until the hedger has read the two positions as hedged, the taker sends no order and reads nothing from the venues.
 4. Exits use the same strategy: the other `side`, with `max_notional` the position to stop at. Selling with `max_notional = 0` closes a long; with `max_notional = 2000` it trims it to 2000.
 
 ## Hedging
 
 [`hedged-taker`](hedged_taker.md) and [`hedged-maker`](hedged_maker.md) hedge the same way, with the shared module `hedge.py`:
 
-1. **The positions are the target.** The hedger reads both venues' positions and trades on `hedge` whatever leaves them unmatched, with one `MARKET` order at `hedge`'s best price plus `slippage_bps`, confirmed within 5 seconds. Before placing it, it cancels what rests on `market` (the maker's quote; the taker's orders never rest), so the quote does not rest while the hedge is in flight. It runs when the task starts, so a restart hedges what an earlier run left, and on every fill of either market; there is no timer. Fills are never added up into a quantity to hedge: the taker's confirmed orders and the maker's trades stream of `market` only move the position counted toward `max_notional`.
-2. **In flight until there is evidence.** A hedge is in flight from placing it until there is evidence of its outcome, and the hedger acts on no other read meanwhile, so a position read that lags a hedge does not get it hedged twice. No timer ends it. A known fill is over once `hedge`'s position has moved by it from the read before the order. A rejected order (`OrderRejected`, the one error the SDK documents as not placed) and a fill of zero are over at once. A fill the venue did not report within the 5 seconds is over once `hedge`'s position has moved the order's way, or the venue reports the order final with no fill. A placement that failed with any other error may have been placed all the same: it is over once `hedge`'s position has moved the order's way. The evidence is read every second, and a read that fails keeps the hedge in flight without restarting the task. The rest of the task starts no read meanwhile: the taker reads no book and no margin, and the maker reads no margin and places no quote. The taker's take is in flight the same way, against `market`'s position. All this relies on position reads that do not go back in time: if one read shows a hedge's fill and a later one, say from an older replica, no longer does, the hedger takes the later read as the position and hedges again, then trades the excess back when a read shows both fills.
-3. **In flight for more than 6 seconds.** The order is not sent again and not given up. Six seconds after placing it (the 5 seconds to confirm, and a second for a read of the evidence), whatever it is still waiting for (the venue's answer to the placement, a read, or the position), the task logs one error and says in `paused` which order it is (quantity and market) and what to do: check both positions, then restart the task, which reads the positions afresh. Meanwhile it opens nothing new and does not stop at `max_notional`. If the evidence arrives after all, such as an order that lands late, it clears `paused` and carries on by itself. It stays paused when `hedge`'s position moved the other way while the hedge was in flight, when an order of unknown fill filled nothing on a venue that no longer finds a finished order, and when an order whose placement failed never lands. A take and a hedge can be in flight at once: each is reported on its own, and `paused` shows the one reported first until it is over.
-4. **Partial fills.** A hedge that fills part, or nothing, is logged as a warning; a second later the hedger reads the positions again and trades the rest. What is left under `hedge`'s minimum order size counts as hedged and goes out with the next fill.
-5. **Hedged.** The hedger calls the two positions hedged only when `market`'s also reads what the fills add up to; until then it reads again every second, so a read that lags a fill on `market` can't leave it unhedged. Nothing new opens on `market` meanwhile. A read still apart from the fills 7 seconds on means a fill was never counted, such as a trade on `market` that was not the task's: the task fails, and restarts from the venue's position. It does not fail while a take is in flight for more than 6 seconds; that take's fill is counted once it is over. `hedge`'s position has no such check. A fill on `hedge` that is not the task's, such as a liquidation, wakes the hedger once; if `hedge`'s position read does not show it yet, the two positions read as hedged. The task then carries on, and may take more or stop at `max_notional`, with that fill unhedged until the next fill on either market or a restart has the positions read again.
-6. **Errors and restarts.** Any other error, such as a failed read of the positions or a failed cancel of the quote before a hedge, a failed read of a book or the margin, or a broken trades stream, fails the task, which restarts after 5 seconds and reads both positions afresh. A restart forgets an order in flight. While a hedge is in flight, the task can still fail on a stream that breaks (either trades stream, or the maker's book stream of `hedge`), on a call that was under way when the hedge started, and on the maker's cancel of a quote that landed after the hedger's cancel. If a forgotten hedge lands after the restart's read, or a position read lags it by longer than the restart takes, it is hedged twice; the hedger trades the excess back when it next reads the positions, at the next fill on either market. A forgotten take is read from `market`'s position.
-7. **Stops.** Stopping the task cancels every open order on `market`, twice half a second apart for a quote that was on its way. If the two positions don't match then, it logs an error: start the task again to hedge the rest, or trade it by hand. A mismatch under `hedge`'s minimum order size, which no order can hedge, is logged as info instead. A killed engine runs no cleanup, so the next start cancels what is left on `market` and hedges first.
+1. **The positions are the target.** The hedger reads both venues' positions and trades on `hedge` whatever leaves them unmatched, with one `MARKET` order at a time at `hedge`'s best price plus `slippage_bps`, confirmed within 5 seconds. It runs when the task starts, on every fill of either market and every 10 seconds, so it also finds a position that changed without a fill. While the two positions are not hedged, nothing rests on `market` and nothing new opens.
+2. **Expected positions are acted on at once.** The task knows what each position should read: what it read before, plus the fills since. When both read that, the hedger hedges right away.
+3. **Any other positions must hold still first.** A read can lag a fill, and an order can have an unclear outcome. So positions other than expected are read again after 1 second, then twice more 5 seconds apart. The hedger acts on them only once all these reads show the same positions; a read that differs starts the count again, and one that shows what was expected ends it.
+4. **Orders of unclear outcome.** `OrderRejected` and `RateLimited` mean the order was not placed: the hedge is sent again after 1 second (6 after a rate limit). After any other error, no answer within 10 seconds, or a fill the venue did not report, the order may still land. It is expected to have filled whole. If the positions don't show that, they go through the reads of point 3, and what is still unmatched is hedged again. No hedge waits for a person. An order that lands even later leaves `hedge` hedged twice; that shows in the positions, and the hedger trades the excess back. The taker's own orders on `market` are checked the same way; each one that lands after it was given up can take the position over `max_notional` by one `order_notional`.
+5. **Partial fills.** A hedge that fills part, or nothing, is logged as a warning; a second later the hedger trades the rest. What is left under `hedge`'s minimum order size counts as hedged and goes out with the next fill.
+6. **Errors and restarts.** A broken stream or a failed read is logged as a warning, the quote is cancelled and the task tries again after 5 seconds, without a restart: the hedger keeps running meanwhile. If the cancel fails too, the task fails and restarts after 5 seconds. A restart reads both positions afresh and hedges what it finds at once; it forgets an order in flight, so one that lands after that is hedged twice until the hedger trades the excess back.
+7. **Stops.** The task does not stop itself at `max_notional` within a minute of an order of unclear outcome, so it still trades back one that lands late. Stopping the task cancels every open order on `market`, twice half a second apart for a quote that was on its way. If the two positions don't match then, it logs an error: start the task again to hedge the rest, or trade it by hand. A mismatch under `hedge`'s minimum order size, which no order can hedge, is logged as info instead. An order that lands after the task has stopped is not seen until the task starts again. A killed engine runs no cleanup, so the next start cancels what is left on `market` and hedges first.
+8. **Slow position reads.** The hedger needs position reads less than about 11 seconds behind. Reads further behind get a fill hedged twice, then traded back.
 
 Positions are matched one for one in base units, so both markets must use the same unit (not PEPE against kPEPE).
 
@@ -104,26 +105,26 @@ class HedgedTaker(Hedged[HedgedTakerParams], name='hedged-taker'):
 
   @Process.loop(every=1.0)
   async def take(self):
-    """Once the positions read hedged, take with one `MARKET` order at the edge price if the limits allow, count its fill once `market`'s position shows it and wake the hedger."""
+    """Once the positions read hedged, take with one `MARKET` order at the edge price if the limits allow, then wake the hedger."""
     await self.live.wait()
-    if not self.hedged():
+    if not self.hedged:
       return
-    book, hedge = await asyncio.gather(
-      self.market.depth(levels=1), self.hedge.depth(levels=1)
-    )
-    ours = book.asks if self.sign > 0 else book.bids
-    theirs = hedge.bids if self.sign > 0 else hedge.asks
-    if ours and theirs:
-      price = self.edge_price(theirs[0].price)
-      await self.finish_at_cap(price)
-      if (ours[0].price - price) * self.sign <= 0 and (
-        qty := await self.order_qty(price)
-      ):
-        filled = await self.place(
-          self.market, qty=self.sign * qty, price=price, held=self.position
-        )
-        if filled:
-          self.position += filled
+    async with self.retried():
+      book, hedge = await asyncio.gather(
+        self.market.depth(levels=1), self.hedge.depth(levels=1)
+      )
+      ours = book.asks if self.sign > 0 else book.bids
+      theirs = hedge.bids if self.sign > 0 else hedge.asks
+      if ours and theirs:
+        price = self.edge_price(theirs[0].price)
+        await self.finish_at_cap(price)
+        if (ours[0].price - price) * self.sign <= 0 and (
+          qty := await self.order_qty(price)
+        ):
+          held, qty = self.position, self.sign * qty
+          # Expect it whole meanwhile, so the hedger can act on a fill before the answer.
+          self.position, self.hedged = held + qty, False
+          self.position = held + await self.place(self.market, qty=qty, price=price)
           self.hedger.wake()
 ```
 
@@ -138,6 +139,7 @@ on `hedge` whatever leaves the two positions unmatched with confirmed `MARKET` o
 stops once the position is at the cap and hedged.
 """
 
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -146,14 +148,24 @@ import asyncio
 from typing_extensions import AsyncIterable, Literal, TypeVar
 
 from tribulnation.engine import BaseParams, MarketId, Process, State, StopReason, Stream
-from tribulnation.sdk import OrderRejected
-from tribulnation.sdk.market import Order, OrderResponse, PerpMarket, Trade
+from tribulnation.sdk import OrderRejected, RateLimited
+from tribulnation.sdk.market import Book, Order, PerpMarket, Trade
 
 BPS = Decimal(10_000)
 CONFIRM = timedelta(seconds=5)
-"""How long a `MARKET` order may take to report its final fill; an order still in flight `RETRY` later pauses the task."""
+"""How long a `MARKET` order may take to report its final fill."""
+TIMEOUT = 10.0
+"""Seconds a venue may take to answer an order before its outcome counts as unclear."""
 RETRY = 1.0
-"""Seconds between reads while an order is in flight, and before a hedge that did not fill whole is tried again."""
+"""Seconds before trying again after a hedge that did not fill whole, or while `hedge`'s book is empty."""
+BACKOFF = 5.0
+"""Seconds to leave a venue alone after it rate-limits an order or a stream or call fails."""
+RECHECKS = (1.0, 5.0, 5.0)
+"""Seconds between reads of positions other than expected, before they are taken as they are: a quick second look, then three reads 5 s apart in all."""
+LATE = 60.0
+"""Seconds after an order of unclear outcome in which the task does not stop itself, so it still trades back one that lands late."""
+RECONCILE = 10.0
+"""Seconds between reads of the positions while nothing fills."""
 TTL = timedelta(seconds=2)
 """How old a margin read may be when sizing an order."""
 
@@ -200,7 +212,7 @@ class Hedged(Process[P]):
   maker = False
   """Whether orders on `market` pay the maker fee, else the taker fee."""
   paused = State[str | None](None)
-  """Why it opens no new risk, e.g. tight margin; `None` while it may."""
+  """The margin ratio that keeps it from opening new risk; `None` while margin is fine."""
   fills = Stream[Fill](ui=True)
   """Fills on both markets."""
 
@@ -217,7 +229,7 @@ class Hedged(Process[P]):
       self.hedge.fees(),
       self.market.cancel_open_orders(),
     )
-    ours = await self.market.position()
+    ours, theirs = await asyncio.gather(self.market.position(), self.hedge.position())
     self.sign = 1 if p.side == 'buy' else -1
     if self.maker:
       fee = fees.maker_buy if self.sign > 0 else fees.maker_sell
@@ -226,20 +238,39 @@ class Hedged(Process[P]):
     self.fee = fee + (hedge_fees.taker_sell if self.sign > 0 else hedge_fees.taker_buy)
     """Fee rate of an order on `market` plus that of its hedge."""
     self.position = ours.size
-    """Position on `market`: read at start, then moved by each fill."""
-    self.hedged_at: Decimal | None = None
-    """Position on `market` when the hedger last read the two positions as hedged; `None` at start and once it hedges."""
-    self.overdue: list[str] = []
-    """The orders in flight `RETRY` past `CONFIRM`, each as the reason to pause."""
+    """Expected position on `market`: read at start, then moved by each fill."""
+    self.held = theirs.size
+    """Expected position on `hedge`: read at start, then moved by each hedge."""
+    self.hedged = False
+    """Whether the hedger last read the two positions as hedged, with no take sent and nothing filled on `market` since; nothing opens while it is False."""
+    self.unclear_until = 0.0
+    """Loop time until which an order of unclear outcome may still land."""
     self.live = asyncio.Event()
-    """Set once both trades streams are open."""
+    """Set while both trades streams are open."""
 
-  @Process.loop()
+  @asynccontextmanager
+  async def retried(self):
+    """Log an error of a loop's body and cancel the quote, for the loop to run again: ending the task would end the hedger, and forget an order in flight."""
+    try:
+      yield
+    except Exception as e:
+      self.log.warning('trying again in %g s: %r', BACKOFF, e)
+      self.hedged = False
+      await self.cancel()
+      await asyncio.sleep(BACKOFF)
+      await self.market.cancel_open_orders()  # a quote whose placement failed
+      self.hedger.wake()
+
+  @Process.loop(every=1.0)
   async def watch_fills(self):
     """Publish the fills on both markets."""
-    async with self.market.trades_stream() as a, self.hedge.trades_stream() as b:
-      self.live.set()
-      await asyncio.gather(self.watch(self.market, a), self.watch(self.hedge, b))
+    async with self.retried():
+      try:
+        async with self.market.trades_stream() as a, self.hedge.trades_stream() as b:
+          self.live.set()
+          await asyncio.gather(self.watch(self.market, a), self.watch(self.hedge, b))
+      finally:
+        self.live.clear()
 
   async def watch(self, market: PerpMarket, trades: AsyncIterable[Trade]):
     """Publish each of `market`'s fills, pass those on `market` to `on_fill`, and wake the hedger."""
@@ -253,111 +284,79 @@ class Hedged(Process[P]):
     """A fill of signed `qty` on `market` arrived; the taker counts its fills from its orders instead."""
 
   async def cancel(self):
-    """Cancel what rests on `market`, before a hedge is placed; the taker's orders never rest."""
+    """Cancel what rests on `market` while the positions don't read hedged; the taker's orders never rest."""
 
-  @Process.loop()
+  @Process.loop(every=RECONCILE)
   async def hedger(self):
-    """Trade on `hedge` what the two positions leave unmatched, one `MARKET` order in flight at a time and nothing resting on `market` meanwhile, until they read hedged; a read of `market` that stays apart from its fills fails the task."""
-    rules, apart = self.hedge_rules, 0.0
-    while True:
-      ours, theirs, book = await asyncio.gather(
-        self.market.position(), self.hedge.position(), self.hedge.depth(levels=1)
-      )
-      qty = -(ours.size + theirs.size)
-      qty -= qty % rules.step_size
-      side = 1 if qty > 0 else -1
-      best = book.asks if side > 0 else book.bids
-      slip = 1 + side * self.params.slippage_bps / BPS
-      price = rules.round_price(best[0].price * slip) if best else None
-      if price and abs(qty) >= rules.min_qty(price):
-        self.hedged_at, apart = None, 0.0
-        await self.cancel()
-        filled = await self.place(self.hedge, qty=qty, price=price, held=theirs.size)
-        if filled != qty:
-          self.log.warning('hedge of %s on %s filled %s', qty, self.hedge.id, filled)
-          await asyncio.sleep(RETRY)
-      elif price and ours.size == self.position:
-        self.hedged_at = self.position
-        return
-      elif price and apart > CONFIRM.total_seconds() + RETRY and not self.overdue:
-        # No read lags this long, and a take in flight this long is overdue: a fill on `market` was never counted.
-        raise RuntimeError(
-          f'position on {self.market.id} reads {ours.size}, its fills add up to {self.position}'
+    """Trade on `hedge` what the two positions leave unmatched, one `MARKET` order at a time with nothing resting on `market`, until they read hedged. Positions other than expected (a read that lags, an order of unclear outcome) are acted on only once they read the same through all `RECHECKS`."""
+    async with self.retried():
+      seen, waits = None, iter(RECHECKS)
+      while True:
+        ours, theirs, book = await asyncio.gather(
+          self.market.position(), self.hedge.position(), self.hedge.depth(levels=1)
         )
-      else:
-        apart += RETRY
+        read = ours.size, theirs.size
+        if read != seen:
+          seen, waits = read, iter(RECHECKS)
+        if read != (self.position, self.held) and (wait := next(waits, None)):
+          self.hedged = False
+          await self.cancel()
+          await asyncio.sleep(wait)
+          continue
+        self.position, self.held = read
+        qty = -(ours.size + theirs.size)
+        qty -= qty % self.hedge_rules.step_size
+        price = self.hedge_price(book, qty)
+        if price and abs(qty) < self.hedge_rules.min_qty(price):
+          self.hedged = True
+          return
+        self.hedged = False
+        await self.cancel()
+        if price:
+          filled = await self.place(self.hedge, qty=qty, price=price)
+          self.held += filled
+          seen = None
+          if filled == qty:
+            continue
+          self.log.warning('hedge of %s on %s filled %s', qty, self.hedge.id, filled)
         await asyncio.sleep(RETRY)
 
-  async def place(
-    self, market: PerpMarket, *, qty: Decimal, price: Decimal, held: Decimal
-  ) -> Decimal:
-    """Place a `MARKET` order of signed `qty` on `market`, no worse than `price`, with its position at `held`, and return its signed fill once `outcome` has it: 0 if rejected. Until then it is in flight, read every `RETRY`; still in flight `RETRY` past `CONFIRM`, whatever it waits for, the task is paused meanwhile, saying what to do."""
+  def hedge_price(self, book: Book, qty: Decimal) -> Decimal | None:
+    """Worst price of a hedge of signed `qty`: `slippage_bps` beyond `book`'s best; None if that side is empty."""
+    side = 1 if qty > 0 else -1
+    if best := book.asks if side > 0 else book.bids:
+      slip = 1 + side * self.params.slippage_bps / BPS
+      return self.hedge_rules.round_price(best[0].price * slip)
+
+  async def place(self, market: PerpMarket, *, qty: Decimal, price: Decimal) -> Decimal:
+    """Place a `MARKET` order of signed `qty` on `market`, no worse than `price`, and return its signed fill: 0 if refused, all of `qty` if unclear, for the hedger to check against the positions."""
     order: Order = {'qty': qty, 'price': price, 'type': 'MARKET'}
-    late = CONFIRM.total_seconds() + RETRY
-    reason = f'order of {qty} on {market.id} in flight for more than {late:g} s: check both positions, then restart the task'
-    alarm = asyncio.get_running_loop().call_later(late, self.report, reason)
-    response, filled = None, None
     try:
-      try:
+      async with asyncio.timeout(TIMEOUT):
         response = await market.place_order(order, confirm=CONFIRM)
-      except OrderRejected as e:
-        self.log.warning('%s on %s rejected: %s', order, market.id, e)
-        return Decimal(0)
-      except Exception as e:  # only `OrderRejected` says it was not placed
-        self.log.warning('%s on %s may have been placed: %r', order, market.id, e)
-      while filled is None:
-        try:
-          filled = await self.outcome(market, response, qty=qty, held=held)
-        except Exception as e:  # a restart would forget the order
-          self.log.info('no read of %s on %s: %r', order, market.id, e)
-        if filled is None:
-          await asyncio.sleep(RETRY)
-      return filled.copy_sign(qty)
-    finally:
-      alarm.cancel()
-      if reason in self.overdue:
-        self.overdue.remove(reason)
-        self.paused.set(self.overdue[0] if self.overdue else None)
-
-  def report(self, reason: str):
-    """Pause for an order in flight `RETRY` past `CONFIRM`, logging what to do once."""
-    self.overdue.append(reason)
-    self.paused.set(self.overdue[0])
-    self.log.error('paused: %s', reason)
-
-  async def outcome(
-    self,
-    market: PerpMarket,
-    response: OrderResponse | None,
-    *,
-    qty: Decimal,
-    held: Decimal,
-  ) -> Decimal | None:
-    """One read of the evidence of an order of signed `qty`, placed with `market`'s position at `held`: its unsigned fill once the position has moved by it, how far the position moved its way if the fill is unknown, or 0 once the venue reports it final with no fill; `None` while in flight. No `response`: the placement failed and the order may exist."""
-    filled = response.filled_qty if response else None
-    if filled == 0:
-      return filled
-    else:
-      move = (await market.position()).size - held
-      if move * qty > 0 and abs(move) >= (filled or 0):
-        return filled or abs(move)
-      elif response and filled is None:
-        state = await market.query_order(response.id)
-        if state is not None and not state.active and not state.filled_qty:
-          return Decimal(0)
+      filled = response.filled_qty
+    except (OrderRejected, RateLimited) as e:
+      self.log.warning('%s on %s not placed: %r', order, market.id, e)
+      if isinstance(e, RateLimited):
+        await asyncio.sleep(BACKOFF)
+      return Decimal(0)
+    except Exception as e:
+      self.log.warning('%s on %s may have been placed: %r', order, market.id, e)
+      filled = None
+    if filled is None:
+      self.unclear_until = asyncio.get_running_loop().time() + LATE
+      return qty
+    return filled.copy_sign(qty)
 
   def left(self, price: Decimal) -> Decimal:
     """Notional still to place on `market` at `price` before the position is at `max_notional`."""
     return self.params.max_notional - self.position * self.sign * price
 
-  def hedged(self) -> bool:
-    """Whether the hedger read the two positions as hedged and nothing filled on `market` since."""
-    return self.hedged_at == self.position
-
   async def finish_at_cap(self, price: Decimal):
-    """Stop the task once nothing is left of `max_notional` to place at `price` and nothing to hedge."""
+    """Stop the task once nothing is left of `max_notional` to place at `price`, nothing to hedge and no order that may still land."""
     left = self.rules.notional2qty(self.left(price), price=price)
-    if left is None and self.hedged():
+    late = asyncio.get_running_loop().time() < self.unclear_until
+    if left is None and self.hedged and not late:
       self.log.info('position at max_notional and hedged: stopping')
       await self.tasks.stop(type(self), self.id)
 
@@ -371,12 +370,11 @@ class Hedged(Process[P]):
       self.hedge.available_notional(ttl=TTL),
     )
     ratio = max(a.maintenance_ratio, b.maintenance_ratio)
-    reason = self.overdue[0] if self.overdue else None
-    if reason is None and ratio > p.max_margin_ratio:
-      reason = f'margin ratio {ratio:.3f} above {p.max_margin_ratio}'
+    tight = ratio > p.max_margin_ratio
+    reason = f'margin ratio {ratio:.3f} above {p.max_margin_ratio}' if tight else None
     if self.paused.update(reason) and reason:
       self.log.warning('paused: %s', reason)
-    if reason is None and self.hedged():
+    if not tight and self.hedged:
       left = self.left(price)
       notional = min(p.order_notional, x, y)
       if self.rules.notional2qty(left - notional, price=price) is None:
@@ -391,13 +389,15 @@ class Hedged(Process[P]):
 
   async def shutdown(self, reason: StopReason):
     """Cancel the quote and log any leg left unhedged: as an error unless it is under the hedge's minimum."""
-    # Cancel twice: a quote still on its way when the loops stopped lands in between.
-    await self.market.cancel_open_orders()
-    await asyncio.sleep(0.5)
-    await self.market.cancel_open_orders()
-    a, b, book = await asyncio.gather(
-      self.market.position(), self.hedge.position(), self.hedge.depth(levels=1)
-    )
+    # Fail within `shutdown_timeout`: past it, the engine does not restart the task.
+    async with asyncio.timeout(self.shutdown_timeout - 2):
+      # Cancel twice: a quote still on its way when the loops stopped lands in between.
+      await self.market.cancel_open_orders()
+      await asyncio.sleep(0.5)
+      await self.market.cancel_open_orders()
+      a, b, book = await asyncio.gather(
+        self.market.position(), self.hedge.position(), self.hedge.depth(levels=1)
+      )
     unhedged = a.size + b.size
     best = book.asks or book.bids
     if unhedged and best and abs(unhedged) < self.hedge_rules.min_qty(best[0].price):
@@ -406,7 +406,7 @@ class Hedged(Process[P]):
       )
     elif unhedged:
       self.log.error(
-        'stopped with %s on %s against %s on %s: hedge the rest by hand',
+        'stopped with %s on %s against %s on %s: the next start hedges the rest',
         a.size,
         self.market.id,
         b.size,
