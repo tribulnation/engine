@@ -17,6 +17,10 @@ What changes when you move an engine project or database from an older release.
 
 tribulnation-strategies 0.5.0 changes how `hedged-taker` and `hedged-maker` hedge (see Changed); their params are unchanged.
 
+New:
+
+1. **Units of params:** `Annotated[Decimal, Unit('bps')]` names a params field's unit in its JSON schema. Values are stored and sent as before ([Processes](../concepts/processes.md#details)).
+
 Changed:
 
 1. **The hedger follows the venues' positions:** in tribulnation-strategies 0.5.0, `hedged-taker` and `hedged-maker` trade on `hedge` whatever leaves the positions on `market` and `hedge` unmatched, read from both venues at start, after every fill and every 10 seconds. They used to add up their fills. Positions other than what the fills add up to are acted on only once they read the same for about 11 seconds, so one that lags a hedge does not get it hedged twice. `hedged-maker`'s quote is cancelled as soon as the positions are unmatched; it used to be cancelled on the next book of `hedge` ([Hedged taker](../strategies/hedged_taker.md#hedging)).

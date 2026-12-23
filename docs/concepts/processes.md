@@ -161,6 +161,7 @@ Records logged inside a task go to its log, tagged with the attempt, and stream 
 - In the start form, a `Decimal` is typed as text and sent as a string, so it keeps its digits; a `dict` or a list of plain values is typed as JSON; a nested model gets an input per field. A union of models told apart by a `Literal` field (`Field(discriminator='process')`, or a constant shared by every model) gets a picker for that tag, then the picked model's inputs; switching keeps the fields the models share, and the tag is always sent.
 - Overriding `task_id()` fixes a task's id from its params; a start under another id raises `TaskIdMismatch`.
 - `Annotated[str, TaskOf(Hedger)]` marks a params field as the id of a `hedger` task: a plain `str` at runtime, checked by `tn engine check` against the configured tasks.
+- `Annotated[Decimal, Unit('bps')]` names a params field's unit in its JSON schema, for the dashboard to show by the value. `Unit(quote='market')` is the quote currency of the market in the `MarketId` field `market`. `Unit('%')` is for a fraction: `0.5` is shown and typed as 50%. The value itself never changes: it is stored and sent as before, also in `engine.toml` and the API. Where a [metric unit](metrics.md) fits, use its name (`bps`, `s`, `bytes`).
 - Frozen dataclass processes don't work yet.
 
 <!-- next -->

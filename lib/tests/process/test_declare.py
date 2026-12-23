@@ -1,11 +1,13 @@
 """Class-definition checks of declarations: every `TypeError`, with its exact message (docs: concepts/processes.md)."""
 
 from typing_extensions import Annotated, Any, Callable
+from decimal import Decimal
 import re
 
 import pydantic
 import pytest
 
+from tribulnation.engine import MarketId
 from tribulnation.engine.process import (
   BaseParams,
   Handle,
@@ -14,6 +16,7 @@ from tribulnation.engine.process import (
   State,
   Stream,
   TaskOf,
+  Unit,
 )
 from tribulnation.engine.process.declare import BoundLoop, Loop
 
@@ -476,3 +479,39 @@ def test_task_of_marks_the_json_schema():
     'process': 'order-manager',
   }
   assert Refs(router='x').router == 'x'
+
+
+def test_unit_marks_the_json_schema_and_leaves_the_value():
+  class Sizes(BaseParams):
+    market: MarketId
+    edge: Annotated[Decimal, Unit('bps')]
+    """The edge."""
+    ratio: Annotated[Decimal | None, Unit('%')] = None
+    notional: Annotated[Decimal, Unit(quote='market')]
+
+  schema = Sizes.model_json_schema()['properties']
+  plain = pydantic.TypeAdapter(Decimal).json_schema()
+  assert schema['edge'] == {
+    **plain,
+    'title': 'Edge',
+    'description': 'The edge.',
+    'unit': 'bps',
+  }
+  assert schema['ratio']['unit'] == '%'
+  assert schema['notional']['unit'] == {'quote': 'market'}
+  assert 'unit' not in schema['market']
+  sizes = Sizes(
+    market='hl::BTC', edge=Decimal(10), ratio=Decimal('0.5'), notional=Decimal(5000)
+  )
+  assert sizes.model_dump(mode='json') == {
+    'market': 'hl::BTC',
+    'edge': '10',
+    'ratio': '0.5',
+    'notional': '5000',
+  }
+
+
+def test_unit_takes_a_name_or_a_quote():
+  for args in ({}, {'name': 'bps', 'quote': 'market'}):
+    with pytest.raises(ValueError, match='a name or a quote'):
+      Unit(**args)
