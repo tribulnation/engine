@@ -1,0 +1,41 @@
+/* Motion: few, short and only where something changed. Durations and curves are the `--t-*` and `--ease-*` tokens;
+   the Svelte transitions that use them are in lib/ui/motion.ts. Rules:
+   1. feedback (hover, press, focus) within 100 ms;
+   2. menus, dialogs and sheets enter in 160 to 200 ms ease-out and leave faster;
+   3. a row that changes place settles (FLIP), a live value that changes is highlighted once;
+   4. nothing animates on first paint or on a poll that changed nothing; only transform and opacity move;
+   5. all of it is off under prefers-reduced-motion. */
+
+@keyframes flash-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+/* `use:flash` adds this for one run when its value changes: a tint behind the value that fades out. */
+.value-changed { position: relative; }
+.value-changed::after {
+  content: ''; position: absolute; inset: -2px -5px; border-radius: var(--radius); pointer-events: none;
+  background: var(--accent-soft); opacity: 0; animation: flash-fade var(--t-flash) var(--ease-out) 1;
+}
+
+/* Nothing shows for a wait under 300 ms: `.late` holds its space unseen that long, then appears. */
+@keyframes late { from { opacity: 0; } to { opacity: 0; } }
+.late { animation: late 300ms linear backwards; }
+/* A placeholder with the size of what will replace it, so nothing shifts when the data lands. Late, like its Skeleton. */
+.loading-bar {
+  display: block; border-radius: var(--radius); color: transparent; user-select: none; background: var(--surface-2);
+  animation: late 300ms linear backwards, pulse var(--t-pulse) ease-in-out 300ms infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+  }
+  /* The wait is no motion: it stays, at its own length; the pulse goes. */
+  .late { animation-duration: 300ms !important; }
+  .loading-bar { animation: late 300ms linear backwards !important; }
+  .value-changed::after { animation: none !important; }
+}

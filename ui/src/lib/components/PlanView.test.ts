@@ -1,79 +1,95 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
-import { tick } from 'svelte'
-import type { ComponentProps, ComponentType, SvelteComponent } from 'svelte'
-import { mount as mountIn } from '$lib/testing'
+import { mount } from '$lib/testing'
 import PlanView from './PlanView.svelte'
-import StackList from './StackList.svelte'
-import { setStacks, stacks, stacksLoaded } from '$lib/stores'
-import type { ApplyResult, Plan, StackState } from '$lib/types'
+import { processes } from '$lib/stores'
+import type { ApplyResult, Plan, Process, ProcessSchema } from '$lib/types'
 import fixture from '$lib/fixtures/stacks.json'
 
 const blockedPlan = fixture.blocked as unknown as Plan
 const resumePlan = fixture.resume as unknown as Plan
+const changedPlan = fixture.changed.detail.plan as unknown as Plan
 
 let target: HTMLElement
 
 afterEach(() => {
   target?.remove()
-  stacks.set([])
-  stacksLoaded.set(false)
+  processes.set([])
 })
 
-function mount<C extends SvelteComponent>(Comp: ComponentType<C>, props: ComponentProps<C>): C {
-  const m = mountIn(Comp, props)
-  target = m.target
-  return m.component
+function show(props: { plan: Plan, result?: ApplyResult | null, previous?: Plan | null, said?: Plan['errors'] }) {
+  target = mount(PlanView, props).target
 }
 
+/** The plan's lines, a task each: "stop maker/epsilon" */
+const steps = () => [...target.querySelectorAll('.step')].map(s => s.textContent!.replace(/\s+/g, ' ').trim())
+const rest = () => target.querySelector('.rest')?.textContent
+
 describe('PlanView', () => {
-  it('shows errors as blocks and warnings apart, with the field errors of invalid params', () => {
+  it('says what blocks a plan and what is only to know in a line each, with the field errors of invalid params', () => {
     const warning = { id: 'engine.auto-start', message: 'book-feed/chi starts first: maker/epsilon-chi requires it', data: {}, level: 'warning' as const }
-    mount(PlanView, { plan: { ...blockedPlan, warnings: [warning] } })
-    const blocks = [...target.querySelectorAll('.f-block')]
-    expect(blocks.length).toBe(1)
-    expect(blocks[0].querySelector('.f-sev')?.textContent).toBe('Blocks')
-    expect(blocks[0].querySelector('.f-err')?.textContent).toBe('size: Input should be less than or equal to 0.05')
-    const warns = [...target.querySelectorAll('.f-warn')]
-    expect(warns.map(w => w.querySelector('.f-sev')?.textContent)).toEqual(['Warning'])
-    expect(warns[0].textContent).toContain('engine.auto-start')
-    expect(target.querySelector('input')).toBeNull()
-    expect(target.querySelector('.label')?.textContent).toBe('Stop')
+    show({ plan: { ...blockedPlan, warnings: [warning] } })
+    const says = [...target.querySelectorAll('.say')]
+    expect(says.map(f => f.classList.contains('bad'))).toEqual([true, false])
+    expect(says[0].textContent).toContain('size: Input should be less than or equal to 0.05')
+    expect(says[1].textContent).toBe(warning.message)
+    // No headings, no badges: the lines are the plan.
+    expect(target.querySelectorAll('h2, h3, h4, input')).toHaveLength(0)
   })
 
-  it('shows a pause: the stops of every task, the hedger too', () => {
-    mount(PlanView, { plan: fixture.pause as unknown as Plan })
-    expect(target.querySelector('.label')?.textContent).toBe('Stop')
-    for (const key of ['maker/alpha', 'hedger/alpha', 'book-feed/alpha']) expect(target.textContent).toContain(key)
-    expect(target.textContent).not.toContain('keeps running')
+  it('leaves out a finding the form shows on its cells', () => {
+    show({ plan: blockedPlan, said: blockedPlan.errors })
+    expect(target.querySelector('.say')).toBeNull()
+  })
+
+  it('lists the tasks it touches in the order it runs, stops first, and counts the rest', () => {
+    show({ plan: blockedPlan })
+    expect(steps()).toEqual(['stop maker/epsilon', 'stop hedger/epsilon', 'start maker/epsilon-chi'])
+    expect(rest()).toBe('1 unchanged')
+  })
+
+  it('shows a pause: a stop for every task, nothing else', () => {
+    show({ plan: fixture.pause as unknown as Plan })
+    expect(steps()).toEqual(['stop maker/alpha', 'stop hedger/alpha', 'stop book-feed/alpha'])
+    expect(rest()).toBeUndefined()
+  })
+
+  it('shows what a restart changes, old to new, under the name the form has for it, and what it interrupts', () => {
+    // The process titles the param "Size": the form's cell is `size`, and so is the plan's line.
+    const schema = { properties: { size: { type: 'number', title: 'Size' } } }
+    processes.set([{ name: 'hedger', schema: schema as unknown as ProcessSchema } as Process])
+    show({ plan: changedPlan })
+    const hedger = [...target.querySelectorAll('.step')].find(s => s.textContent?.includes('hedger/epsilon'))!
+    expect(hedger.querySelector('.chg')?.textContent).toBe('size 0.3 0.1')
+    expect(hedger.querySelector('.chg s')?.textContent).toBe('0.3')
+    expect(hedger.querySelector('.chg b')?.textContent).toBe('0.1')
+    // The task it interrupts has a line of its own here: that says it.
+    expect(hedger.querySelector('.note')).toBeNull()
+    target.remove()
+    show({ plan: { ...changedPlan, steps: changedPlan.steps.map(s => s.key === 'maker/epsilon' ? { ...s, action: 'unchanged' as const } : s) } })
+    expect(target.querySelector('.note')?.textContent).toBe('interrupts maker/epsilon')
   })
 
   it('shows each step\'s outcome once applied, and marks steps new since the last plan', () => {
     const result: ApplyResult = { ok: false, reason: 'x', steps: [{ key: 'maker/sigma', action: 'create', outcome: 'failed', error: 'not running after 3s' }] }
-    mount(PlanView, { plan: resumePlan, result, previous: { ...resumePlan, steps: [] } })
-    expect(target.querySelector('.o-failed')?.textContent).toBe('Failed')
-    expect(target.querySelector('.s-err')?.textContent).toBe('not running after 3s')
-    expect(target.textContent).toContain('new in this plan')
-    expect(target.querySelector('.unchanged summary')?.textContent).toBe('2 tasks already as declared')
-  })
-})
-
-describe('StackList', () => {
-  it('lists the stacks that need a look first, the quiet ones after', async () => {
-    setStacks(fixture.stacks as unknown as StackState[])
-    mount(StackList, {})
-    await tick()
-    const sections = [...target.querySelectorAll('.sec .label')].map(l => l.textContent)
-    expect(sections).toEqual(['Needs a look', 'As declared or paused'])
-    const names = [...target.querySelectorAll('.row-name')].map(n => n.textContent)
-    expect(names[0]).toBe('demo-beta')
-    expect(names.slice(4)).toContain('demo-delta')
+    show({ plan: resumePlan, result, previous: { ...resumePlan, steps: [] } })
+    expect(target.querySelector('.end.failed')?.textContent).toBe('failed')
+    expect(target.querySelector('.note.bad')?.textContent).toBe('not running after 3s')
+    expect(target.querySelector('.step .new')?.textContent).toBe('new')
+    expect(rest()).toBe('2 unchanged')
   })
 
-  it('says so when there are no stacks', async () => {
-    setStacks([])
-    mount(StackList, {})
-    await tick()
-    expect(target.textContent).toContain('No stacks yet')
+  it('counts the tasks that stay instead of listing them, however many', () => {
+    const stay = resumePlan.steps.find(s => s.action === 'unchanged')!
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...stay, id: `t${i}`, key: `book-feed/t${i}` }))
+    show({ plan: { ...resumePlan, steps: [...resumePlan.steps.filter(s => s.action !== 'unchanged'), ...many] } })
+    expect(steps()).toHaveLength(1)
+    expect(rest()).toBe('12 unchanged')
+  })
+
+  it('says so when a plan changes nothing', () => {
+    show({ plan: { ...resumePlan, steps: resumePlan.steps.filter(s => s.action === 'unchanged') } })
+    expect(steps()).toEqual([])
+    expect(rest()).toBe('Every task runs as declared.')
   })
 })

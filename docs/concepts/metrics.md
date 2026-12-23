@@ -67,21 +67,21 @@ The sample above is `docs/concepts/src/metrics/`. Its `engine.sim.toml` starts t
 tn engine sim
 ```
 
-Open **Metrics**. Under **Strategy**, every process has one card per metric, with one row per series:
+Open **Metrics** in the **⋯** menu at the top right, then its **Processes** tab. Every metric your processes declare has a line, with one figure for all its tasks:
 
-![The Strategy section: the watch process with three cards outlined in red, books (1), spread (2) flagged WARN, and read_time (3), each with a row for btc and one for eth.](../media/concepts/metrics-cards.png)
+![The Processes tab of the Metrics page, with the three metrics of the watch process: Books, a rate per second, marked 1, Spread, about 30 bps and flagged as a warning, marked 2, and Read time p99, marked 3. Each has a small chart.](../media/concepts/metrics-processes.png)
 
-1. `books`, a Counter, shows as a rate, one row per `market` label.
-2. `spread`, a Gauge, shows its last value per task. ETH's spread is 30 bps, over the `warn=20` band, so the card is flagged.
-3. `read_time`, a Histogram, shows its p99 per task.
+1. `books`, a Counter, shows as a rate, added up over the tasks.
+2. `spread`, a Gauge, shows the last value of its worst task. ETH's spread is 30 bps, over the `warn=20` band, so it is flagged.
+3. `read_time`, a Histogram, shows its p99, also of the worst task.
 
-Click a card for its history. The drawer shows the series' bands (1) and the attribute docstring (2), with the value drawn on its bands:
+Click `spread` for the metric's page. It shows the worst series with its bands (1) and a chart of its history. Under **Series**, click another task's to see that one (2). **About** has the attribute docstring and the value drawn on its bands.
 
-![The drawer of spread for watch/eth: 30.4 bps, a chart of the last minutes, the bands "20 bps warn, 50 bps bad" outlined in red (1) and the "What is this?" panel with the docstring (2).](../media/concepts/metrics-drawer.png)
+![The page of the metric Spread. Marked 1: the value of watch/eth, about 30 bps, with "warn from 20 bps, bad from 50 bps". Below it, a chart of the last minutes. Marked 2: its two series, watch/eth, flagged as a warning, and watch/btc, about 2 bps.](../media/concepts/metric.png)
 
-A series in its warn or bad band is also listed at the top of the page, above the engine's own metrics:
+A series in its warn or bad band is also listed at the top of the Metrics page, above every tab:
 
-![The top of the Metrics page: the strip "0 bad, 1 warn, watch/eth spread 30.3 bps" outlined in red, above the Engine cards for loop lag, CPU, RSS and GC pause.](../media/concepts/metrics-page.png)
+![The top of the Metrics page: watch/eth with its Spread, about 30 bps, flagged as a warning and outlined in red. Below it, the Engine tab with the event loop lag, CPU, memory, GC pause and dropped values.](../media/concepts/metrics-page.png)
 
 ## Built-in metrics
 

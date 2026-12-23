@@ -100,22 +100,22 @@ asset = "ETH"
 
 ## Start a task from the dashboard
 
-Restart the simulator, open the dashboard and click **Start task**. Choose `Mid` and name the task `eth`.
+Restart the simulator, open the dashboard and click **Start task**. Choose `mid`, then type `eth` as the task's id.
 
-`market` is a `MarketId`, not a plain `str`. That type is what turns the field into a market picker. Click **Browse**: it lists the simulator's markets, with names and icons from the [market catalogue](https://catalogue.tribulnation.com/). On a real venue it lists that venue's markets the same way.
+`market` is a `MarketId`, not a plain `str`. That type is what gives its cell a list to pick from. Click the cell: it lists the simulator's markets, with names and icons from the [market catalogue](https://catalogue.tribulnation.com/). On a real venue it lists that venue's markets the same way.
 
-![The Start task form for Mid with the market picker open and outlined in red: Simulator, Perpetuals, then the markets BTC/USDC and ETH/USDC with their icons.](../media/tutorial/market-picker.png)
+![The form that starts mid/eth, with the list under the market cell open and outlined in red: sim:perp:BTC, "BTC/USDC perp, Simulator", and sim:perp:ETH, "ETH/USDC perp, Simulator", each with its icon.](../media/tutorial/market-picker.png)
 
-Choose **ETH/USDC**. The field now holds `sim:perp:ETH` (1). Open the optional settings and set `every` to 5 (2):
+Choose `sim:perp:ETH` (1), then set `every` to 5 (2):
 
-![The Start task form: Task ID "eth", then Market "sim:perp:ETH" named as Simulator, ETH/USDC, perp, marked 1, and Every "5" with its description, marked 2.](../media/tutorial/start-form.png)
+![The form that starts mid/eth, filled in: market is sim:perp:ETH, marked 1, and every is 5, marked 2. Under them, the help for every, "Seconds between updates", with its default, and the Start button.](../media/tutorial/start-form.png)
 
-The whole form is built from `MidParams`: a field per param, required ones first, each docstring as help text. Click **Start**.
+The whole form is built from `MidParams`: a cell per param with its default in grey, and the docstring of the one you are on as help. Click **Start**. The new task's **Params** tab shows what it runs with:
 
-![Two running tasks, mid/btc and mid/eth. The selected mid/eth shows its params outlined in red, market=sim:perp:ETH every=5.](../media/tutorial/params.png)
+![The page of the task mid/eth, running, on its Params tab. Its params are outlined in red: market, sim:perp:ETH, and every, 5.](../media/tutorial/params.png)
 
 > [!NOTE]
-> The picker over the simulator's markets needs engine 0.14.1 or later.
+> The list of the simulator's markets needs engine 0.14.1 or later.
 
 The terminal does the same:
 

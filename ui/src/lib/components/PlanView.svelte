@@ -1,149 +1,92 @@
 <!--
-  An engine stack plan: the errors that block it and the warnings, then the steps in the order
-  they run, then what stays as it is. With `result`, each step says how it went.
+  An engine stack plan as a short list, in the order it runs: what blocks it, then one line per task that stops,
+  restarts or starts, and one line counting those that stay. A restart shows each param that changes under the name
+  the form has for it, old to new; a stop or restart names the tasks it takes down with it. With `result` (a plan
+  that was applied) each line says how it went. After a confirm the engine answered with another plan (`previous`),
+  the lines that are new are marked. `said` leaves out the findings a form already shows on its cells.
 -->
 <script lang="ts">
-  import type { ApplyResult, Finding, Plan, PlanStep, StepOutcome } from '$lib/types'
-  import { stepGroups } from '$lib/stacks'
-  import { fmtValue, issuesByPath } from '$lib/utils'
+  import type { ApplyResult, Finding, Plan, PlanStep, StepAction } from '$lib/types'
+  import { actions, outcomes, planChanges } from '$lib/stacks'
+  import { fmtIsoDuration, fmtValue, issuesByPath, pathWords } from '$lib/utils'
+  import EntityName from '$lib/ui/EntityName.svelte'
 
   export let plan: Plan
   export let result: ApplyResult | null = null
   /** The plan shown before this one (a confirm answered with a new plan): steps that differ get marked */
   export let previous: Plan | null = null
+  /** Findings shown elsewhere already */
+  export let said: Finding[] = []
 
-  const ACTION: Record<PlanStep['action'], [string, string]> = {
-    create: ['Start', 'c-green'],
-    restart: ['Restart', 'c-blue'],
-    stop: ['Stop', 'c-orange'],
-    unchanged: ['Keep', ''],
-  }
+  const VERB: Record<StepAction, string> = { stop: 'stop', restart: 'restart', create: 'start', unchanged: 'keep' }
 
-  $: issues = [...plan.errors.map(f => ({ f, error: true })), ...plan.warnings.map(f => ({ f, error: false }))]
-  $: groups = stepGroups(plan)
-  $: unchanged = plan.steps.filter(s => s.action === 'unchanged')
-  $: seen = new Set((previous?.steps ?? []).map(stepSig))
-  function stepSig(s: PlanStep): string {
-    return `${s.action} ${s.key} ${JSON.stringify(s.diff)}`
-  }
-  $: outcomes = new Map((result?.steps ?? []).map(o => [o.key, o]))
+  $: findings = [...plan.errors.map(f => ({ f, error: true })), ...plan.warnings.map(f => ({ f, error: false }))].filter(x => !said.includes(x.f))
+  // Stops run first, then the restarts and starts layer by layer.
+  $: steps = [...actions(plan)].sort((a, b) => Number(a.action !== 'stop') - Number(b.action !== 'stop') || (a.action === 'stop' ? 0 : a.layer - b.layer))
+  $: stays = plan.steps.length - steps.length
+  $: added = previous ? planChanges(previous, plan).added : new Set<string>()
+  $: went = outcomes(result)
+  $: own = new Set(steps.map(s => s.key))
 
-  /** Field errors of an invalid-params finding, a task's or a class stack's. */
-  function fieldErrors(f: Finding): string[] {
+  /** A finding in one line: its message, then the field errors of invalid params. */
+  function line(f: Finding): string {
     const errors = f.data.errors
-    if ((f.id !== 'engine.invalid-params' && f.id !== 'engine.invalid-stack-params') || !Array.isArray(errors)) return []
-    return Object.entries(issuesByPath(errors)).map(([path, msg]) => `${path}: ${msg}`)
+    const fields = (f.id === 'engine.invalid-params' || f.id === 'engine.invalid-stack-params') && Array.isArray(errors)
+      ? Object.entries(issuesByPath(errors)).map(([path, msg]) => `${path ? pathWords(path) : 'params'}: ${msg}`) : []
+    return [f.message, ...fields].join('; ')
   }
 
-  function outcomeOf(key: string): StepOutcome | undefined {
-    return outcomes.get(key)
+  const shown = (v: unknown) => typeof v === 'string' ? fmtIsoDuration(v) : fmtValue(v)
+
+  /** What a step does besides: the tasks it takes down that have no line of their own, or that it takes over a task that runs. */
+  function note(s: PlanStep, own: Set<string>): string {
+    const others = s.disrupts.filter(k => !own.has(k))
+    if (others.length) return `${s.action === 'stop' ? 'also stops' : 'interrupts'} ${others.join(', ')}`
+    return s.adopt ? 'runs already: taken over as it is' : ''
   }
 </script>
 
-<div class="plan">
-  {#if issues.length}
-    <section class="issues" aria-label="Errors and warnings">
-      {#each issues as { f, error }, i (`${f.id}-${i}`)}
-        <div class="finding {error ? 'f-block' : 'f-warn'}">
-          <div class="f-head">
-            <span class="f-sev">{error ? 'Blocks' : 'Warning'}</span>
-            <span class="f-msg">{f.message}</span>
-          </div>
-          {#each fieldErrors(f) as e (e)}<div class="f-err mono">{e}</div>{/each}
-          <div class="f-src mono">{f.id}</div>
-        </div>
-      {/each}
-    </section>
-  {/if}
-
-  {#each groups as g (g.title)}
-    <section class="group">
-      <div class="label">{g.title}</div>
-      <ul class="steps">
-        {#each g.steps as s (s.key)}
-          {@const out = outcomeOf(s.key)}
-          <li class="step">
-            <div class="s-head">
-              <span class="chip {ACTION[s.action][1]}">{ACTION[s.action][0]}</span>
-              <span class="s-key mono">{s.key}</span>
-              {#if previous && !seen.has(stepSig(s))}<span class="chip c-yellow" title="Not in the plan you reviewed before">new in this plan</span>{/if}
-              {#if out}
-                <span class="outcome o-{out.outcome}">{out.outcome === 'done' ? 'Done' : out.outcome === 'failed' ? 'Failed' : 'Skipped'}</span>
-              {/if}
-            </div>
-            {#if Object.keys(s.diff).length}
-              <dl class="diff">
-                {#each Object.entries(s.diff) as [field, d] (field)}
-                  <dt class="mono">{field}</dt>
-                  <dd class="mono"><span class="before">{fmtValue(d.before)}</span><span class="arrow" aria-label="becomes">→</span><span class="after">{fmtValue(d.after)}</span></dd>
-                {/each}
-              </dl>
-            {/if}
-            {#if s.disrupts.length}
-              <div class="s-note">{s.action === 'stop' ? 'Also stops' : 'Interrupts'} <span class="mono">{s.disrupts.join(', ')}</span>{s.action === 'stop' ? '' : ' while it restarts'}</div>
-            {/if}
-            {#if out?.error}<div class="s-err mono">{out.error}</div>{/if}
-          </li>
-        {/each}
-      </ul>
-    </section>
+<ul class="plan">
+  {#each findings as { f, error }, i (`${f.id}-${i}`)}
+    <li class="say" class:bad={error} role={error ? 'alert' : undefined}>{line(f)}</li>
   {/each}
-
-  {#if unchanged.length}
-    <details class="unchanged">
-      <summary>{unchanged.length} task{unchanged.length === 1 ? '' : 's'} already as declared{unchanged.some(s => s.adopt) ? ', some taken over as they run' : ''}</summary>
-      <ul>
-        {#each unchanged as s (s.key)}
-          <li class="mono">{s.key}{#if s.adopt}<span class="adopt"> taken over</span>{/if}</li>
+  {#each steps as s (s.key)}
+    {@const out = went.get(s.key)}
+    <li class="step" data-step={s.action}>
+      <span class="verb {s.action}">{VERB[s.action]}</span>
+      <div class="what">
+        <EntityName kind="task" name={s.key} link={false} />
+        {#if added.has(s.key)}<span class="new">new</span>{/if}
+        {#each Object.entries(s.action === 'restart' ? s.diff : {}) as [key, d] (key)}
+          <p class="chg"><span>{key}</span> <s>{shown(d.before)}</s> <b>{shown(d.after)}</b></p>
         {/each}
-      </ul>
-    </details>
+        {#if note(s, own)}<p class="note">{note(s, own)}</p>{/if}
+        {#if out?.error}<p class="note bad">{out.error}</p>{/if}
+      </div>
+      {#if out}<span class="end {out.outcome}">{out.outcome}</span>{/if}
+    </li>
+  {/each}
+  {#if stays > 0 && steps.length}
+    <li class="rest">{stays} unchanged</li>
+  {:else if !steps.length && !plan.errors.length}
+    <li class="rest">{plan.pause || plan.delete ? 'No task of it runs.' : 'Every task runs as declared.'}</li>
   {/if}
-</div>
+</ul>
 
 <style>
-  .plan { display: flex; flex-direction: column; gap: var(--s4); }
-
-  .issues { display: flex; flex-direction: column; gap: var(--s2); }
-  .finding {
-    border-radius: var(--r); padding: var(--s2) var(--s3);
-    border: 1px solid var(--border); border-left: 3px solid var(--f, var(--border-strong));
-    background: var(--f-dim, transparent);
-    display: flex; flex-direction: column; gap: 4px;
-  }
-  .f-block { --f: var(--red); --f-dim: var(--red-dim); }
-  .f-warn { --f: var(--yellow); --f-dim: var(--yellow-dim); }
-  .f-head { display: flex; gap: var(--s2); align-items: baseline; flex-wrap: wrap; font-size: var(--fs-md); }
-  .f-sev { font-size: var(--fs-label); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--f); flex-shrink: 0; }
-  .f-msg { color: var(--text); overflow-wrap: anywhere; }
-  .f-src { font-size: var(--fs-label); color: var(--text-3); }
-  .f-err { font-size: var(--fs-sm); color: var(--red); overflow-wrap: anywhere; }
-
-  .group { display: flex; flex-direction: column; gap: var(--s1); }
-  .steps { list-style: none; display: flex; flex-direction: column; }
-  .step { padding: var(--s2) 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
-  .step:last-child { border-bottom: none; }
-  .s-head { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
-  .s-head .chip { min-width: 58px; justify-content: center; }
-  .s-key { font-size: var(--fs-md); font-weight: 500; overflow-wrap: anywhere; }
-  .outcome { margin-left: auto; font-size: var(--fs-sm); font-weight: 600; }
-  .o-done { color: var(--green); }
-  .o-failed { color: var(--red); }
-  .o-skipped { color: var(--text-3); }
-  .diff { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--s3); margin-left: 66px; font-size: var(--fs-sm); }
-  .diff dt { color: var(--text-3); }
-  .diff dd { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; font-variant-numeric: tabular-nums; }
-  .before { color: var(--text-3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-3) 60%, transparent); }
-  .arrow { color: var(--text-3); }
-  .after { color: var(--text); font-weight: 600; }
-  .s-note { margin-left: 66px; font-size: var(--fs-sm); color: var(--text-3); }
-  .s-err { margin-left: 66px; font-size: var(--fs-sm); color: var(--red); overflow-wrap: anywhere; }
-
-  .unchanged summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-3); }
-  .unchanged ul { list-style: none; margin: var(--s2) 0 0 var(--s4); font-size: var(--fs-sm); color: var(--text-2); display: flex; flex-direction: column; gap: 2px; }
-  .adopt { color: var(--text-3); font-family: inherit; }
-
-  @media (max-width: 720px) {
-    .diff, .s-note, .s-err { margin-left: 0; }
-  }
+  .plan { list-style: none; border-top: 1px solid var(--border); }
+  .plan li { padding: 8px 0; border-bottom: 1px solid var(--border-soft); overflow-wrap: anywhere; }
+  .step { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; }
+  .verb, .rest, .note, .end { font-size: 12.5px; color: var(--muted); }
+  .verb.create { color: var(--green-text); }
+  .verb.stop { color: var(--red-text); }
+  .verb.restart { color: var(--yellow-text); }
+  .what { min-width: 0; }
+  .new { margin-left: 8px; font-size: 12px; color: var(--yellow-text); }
+  .chg { font: 12.5px/18px var(--font-data); color: var(--muted); }
+  .chg s { color: var(--muted-2); }
+  .chg b { font-weight: 600; color: var(--text); }
+  .say { font-size: 12.5px; line-height: 18px; color: var(--yellow-text); }
+  .bad, .end.failed { color: var(--red-text); }
+  .end.done { color: var(--green-text); }
 </style>

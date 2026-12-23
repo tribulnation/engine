@@ -1,0 +1,97 @@
+/* Reset, type, focus and the few global classes every view shares. */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+
+html { background: var(--bg); color: var(--text); }
+body {
+  font-family: var(--font-body); font-size: 14px; line-height: 1.5;
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+table { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: var(--accent-soft); }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-2); border-radius: 3px; }
+
+/* text */
+.mono { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+/* A number: mono, tabular, never wrapped. Its unit goes in a `.number-unit` inside it, after the figure. */
+.number { font-family: var(--font-data); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap; }
+.number-unit { color: var(--muted-2); font-family: var(--font-body); font-size: 12px; margin-left: 0.3em; letter-spacing: 0; }
+.muted { color: var(--muted); }
+.faint { color: var(--muted-2); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* An entity's name in running text: underlined, opens its page. */
+.link {
+  color: inherit; font: inherit; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--border-2); text-underline-offset: 3px;
+}
+.link:hover { color: var(--accent-text); text-decoration-color: var(--accent); }
+/* A quiet action in running text or a section head ("All activity →"). */
+.linkbtn { color: var(--accent-text); font-size: 12.5px; min-height: 24px; display: inline-flex; align-items: center; gap: 4px; }
+.linkbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* buttons: `.btn` is the quiet outline; one `.primary` (filled) per state at most; `.wire` is the accent outline. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; padding: 0 12px; white-space: nowrap;
+  border: 1px solid var(--border-2); border-radius: var(--radius); background: none;
+  font-size: 13px; font-weight: 500; color: var(--text-soft);
+  transition: background-color var(--t-fast), border-color var(--t-fast), transform 80ms;
+}
+.btn:hover:not(:disabled) { background: var(--surface-2); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn.wire {
+  border-color: var(--accent); color: var(--accent-text);
+  font-family: var(--font-data); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+}
+.btn.wire:hover:not(:disabled) { background: var(--accent-soft); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn.danger { border-color: color-mix(in srgb, var(--red) 55%, transparent); color: var(--red-text); font-weight: 600; }
+.btn.danger:hover:not(:disabled) { background: var(--red-soft); }
+.btn.ghost { border-color: transparent; color: var(--muted); }
+.btn.ghost:hover:not(:disabled) { color: var(--text); }
+.btn.small { height: 24px; padding: 0 var(--s2); font-size: 11.5px; }
+.btn.icon { width: 32px; padding: 0; }
+/* A running action: the label stays, a spinner joins it, and pressing it again does nothing (the pointer is stopped
+   here, Enter and Space by the shell, see `inert` in Shell.svelte). It keeps the focus, which `disabled` would drop. */
+.btn[aria-busy='true'] { pointer-events: none; }
+.btn[aria-busy='true']::before {
+  content: ''; width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin var(--t-spin) linear infinite;
+}
+/* An icon alone: always with an aria-label. */
+.iconbtn {
+  width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius); color: var(--muted-2); transition: background-color var(--t-fast), color var(--t-fast);
+}
+.iconbtn:hover { background: var(--surface-2); color: var(--text-soft); }
+
+/* The controls above a list: a filter, a search and a menu in one row. `.end` pushes what follows to the right. */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 12px; }
+.toolbar > .end { margin-left: auto; }
+
+/* The way back above a page: "← Tasks". */
+.back { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; min-height: 28px; margin-bottom: 8px; }
+.back:hover { color: var(--text); }
+
+.only-phone { display: none; }
+@media (max-width: 768px) {
+  .back { min-height: 40px; margin-bottom: 0; }
+  .only-desktop { display: none !important; }
+  .only-phone { display: revert; }
+  /* Small is a desktop density; a finger needs 40 px whatever the button. */
+  .btn, .btn.small { height: 40px; }
+  .btn.icon { width: 40px; }
+  .iconbtn { width: 40px; height: 40px; }
+  .linkbtn { min-height: 40px; }
+  .toolbar > .end { margin-left: 0; }
+}

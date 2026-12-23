@@ -18,6 +18,6 @@
   .ci-fallback {
     display: inline-flex; align-items: center; justify-content: center;
     background: var(--surface-2); border: 1px solid var(--border);
-    color: var(--text-2); font-size: 9px; font-weight: 700;
+    color: var(--muted); font-size: 9px; font-weight: 700;
   }
 </style>

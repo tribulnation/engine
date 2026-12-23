@@ -183,6 +183,8 @@ export type Health = {
   sim?: boolean
 } | {
   status: 'offline' | 'unknown'
+  /** What the engine said, when it answers with errors instead of not at all */
+  fault?: string
 }
 
 export type ControlActionKind = 'start' | 'auto-start' | 'stop' | 'auto-stop' | 'restart'
@@ -570,6 +572,27 @@ export type AuditEntry = {
   result: ApplyResult | null
   note: string | null
 }
+
+/** One direct action on a task, from `GET /api/task/{process}/{id}/audit`. */
+export type TaskAuditEntry = {
+  ts: string
+  process: string
+  id: string
+  action: 'start' | 'restart' | 'stop'
+  /** Who the caller said it is: `cli`, `ui`, a name */
+  actor: string
+  /** The caller's identity as a front door verified it; null for a local caller */
+  door: string | null
+  /** A start's or restart's params (null keeps the current ones), a stop's `purge` */
+  params: Record<string, unknown> | null
+  /** `pending` until the action ends */
+  outcome: 'pending' | 'done' | 'refused'
+  /** Why it was refused, if it was */
+  error: string | null
+}
+
+/** One entry of the engine's stored history (`GET /api/audit`): a stack's has `stack`, a task's `process` and `id`. */
+export type StoredAction = AuditEntry | TaskAuditEntry
 
 /** Body of `PUT /api/stacks/{name}`: `tasks`, or for a class stack `kind` and `params`. */
 export type StackReq = {

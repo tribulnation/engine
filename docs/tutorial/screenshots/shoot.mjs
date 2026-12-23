@@ -15,6 +15,10 @@
 // Playwright's own. SHOW_OUTPUT=1 prints each simulator's terminal output, for the pages'
 // output blocks.
 //
+// Every page of the dashboard has a URL, so a scene opens what it shoots by address
+// (`open(page, 'tasks/mid/btc')`) and clicks only what the page tells the reader to click.
+// The docs shots are in the light theme; the README's come in both.
+//
 // This is a comment and not a README.md because every .md under docs/ is a docs page.
 import { spawn } from 'node:child_process'
 import { cpSync, mkdtempSync, rmSync } from 'node:fs'
@@ -32,8 +36,25 @@ const TN = process.env.TN || 'tn'
 const PORT = process.env.PORT || '3121'
 const URL_ = `http://localhost:${PORT}/`
 const OUT = join(root, 'docs', 'media')
-const WIDTH = 1280
+/** Just wider than the dashboard's column, so a shot has no empty sides. */
+const WIDTH = 1000
 const RED = '#e5484d'
+/** Hides what moves on its own while a page is shot: the caret and running animations. */
+const STILL = '*, *::before, *::after { caret-color: transparent !important; animation-play-state: paused !important; }'
+
+/** A page of the dashboard in one theme (the dashboard is dark unless light was picked). */
+async function newPage(browser, { width = WIDTH, height = 1000, mode = 'light', scale = 1 } = {}) {
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: mode })
+  await page.addInitScript((m) => { try { localStorage.setItem('engine-theme', m) } catch {} }, mode)
+  return page
+}
+
+/** Opens a page of the dashboard by its path (`''` is the task list) and waits for its figures. */
+async function open(page, path, wait = 1200) {
+  await page.goto(URL_ + path, { waitUntil: 'networkidle' })
+  await page.addStyleTag({ content: STILL })
+  await page.waitForTimeout(wait)
+}
 
 /** Runs `tn engine sim` on a copy of a project under docs/ while `scene(page)` drives its dashboard. */
 async function withSim(project, scene) {
@@ -47,8 +68,8 @@ async function withSim(project, scene) {
   try {
     browser = await chromium.launch(process.env.EXE ? { executablePath: process.env.EXE } : {})
     await up()
-    const page = await browser.newPage({ viewport: { width: WIDTH, height: 720 }, colorScheme: 'light' })
-    await page.goto(URL_, { waitUntil: 'networkidle' })
+    const page = await newPage(browser)
+    await open(page, '')
     await scene(page)
   } finally {
     await browser?.close()
@@ -70,16 +91,21 @@ async function up() {
   throw new Error(`no manager at ${URL_}: is "${TN}" the engine's tn, and is port ${PORT} free?`)
 }
 
-/** Outlines the first element matching `selector` in red, with an optional numbered badge; `through` extends the outline to a second element. */
-async function mark(page, selector, { label = '', pad = 4, badge = 'left', through = null } = {}) {
-  const box = await page.locator(selector).first().boundingBox()
-  if (through) {
-    const end = await page.locator(through).first().boundingBox()
-    box.width = Math.max(box.x + box.width, end.x + end.width) - Math.min(box.x, end.x)
-    box.height = Math.max(box.y + box.height, end.y + end.height) - Math.min(box.y, end.y)
-    box.x = Math.min(box.x, end.x)
-    box.y = Math.min(box.y, end.y)
-  }
+/** The box of the first element matching `selector`; with `fit`, of what is in it (a title's text, not its whole line). */
+function boxOf(page, selector, fit) {
+  return page.locator(selector).first().evaluate((el, fit) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const { left, top, right, bottom } = (fit ? range : el).getBoundingClientRect()
+    return { left, top, right, bottom }
+  }, fit)
+}
+
+/** Outlines the first element matching `selector` in red, with an optional numbered badge on its top left corner or outside its right edge, clear of the text; `through` extends the outline to another element, `fit` keeps it to their contents. */
+async function mark(page, selector, { label = '', pad = 4, badge = 'left', through = null, fit = false } = {}) {
+  const [a, b] = [await boxOf(page, selector, fit), await boxOf(page, through ?? selector, fit)]
+  const [x, y] = [Math.min(a.left, b.left), Math.min(a.top, b.top)]
+  const box = { x, y, width: Math.max(a.right, b.right) - x, height: Math.max(a.bottom, b.bottom) - y }
   await page.evaluate(({ box, label, pad, red, badge: side }) => {
     const outline = document.createElement('div')
     outline.className = 'tutorial-mark'
@@ -89,7 +115,7 @@ async function mark(page, selector, { label = '', pad = 4, badge = 'left', throu
     if (label) {
       const badge = document.createElement('div')
       badge.textContent = label
-      badge.style.cssText = `position:absolute;${side}:-12px;top:-12px;width:22px;height:22px;border-radius:50%;`
+      badge.style.cssText = `position:absolute;${side === 'left' ? 'left:-12px;top:-12px' : 'right:-31px;top:calc(50% - 11px)'};width:22px;height:22px;border-radius:50%;`
         + `background:${red};color:#fff;font:700 13px/22px system-ui,sans-serif;text-align:center;`
         + `box-shadow:0 0 0 2px #fff;`
       outline.append(badge)
@@ -102,24 +128,22 @@ const clearMarks = (page) => page.evaluate(() => document.querySelectorAll('.tut
 const top = (height) => ({ x: 0, y: 0, width: WIDTH, height })
 const shot = (page, name, clip) => page.screenshot({ path: join(OUT, `${name}.png`), clip })
 
-async function openTask(page, id) {
-  await page.locator(`aside.sidebar button.row:has-text("${id}")`).click()
-  await page.waitForTimeout(1200)
+/** How far down the last element matching `selector` ends, plus `pad`: where a shot of the top of the page stops. */
+async function under(page, selector, pad = 24) {
+  const box = await page.locator(selector).last().boundingBox()
+  return Math.ceil(box.y + box.height + pad)
 }
 
-async function padded(page, selector, pad) {
-  const box = await page.locator(selector).first().boundingBox()
-  return { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad), width: box.width + 2 * pad, height: box.height + 2 * pad }
-}
+/** The input of the form's param `name`. */
+const cell = (name) => `main textarea[aria-label="${name}"]`
 
+/** Clicks "Start task", picks `mid` and types the id `eth`. */
 async function openStartForm(page) {
-  await page.getByText('Start task').first().click()
-  await page.locator('.modal [data-process="mid"]').click()
-  await page.waitForTimeout(600)
-  await page.fill('#run-id', 'eth')
+  await open(page, '')
+  await page.getByRole('link', { name: 'Start task' }).click()
+  await page.locator('main [data-process="mid"]').click()
+  await page.locator('main h1 input').pressSequentially('eth')
 }
-
-const openView = (page, name) => page.locator(`nav.nav >> text=${name}`).click()
 
 /** Waits until the task's attempt number is at least `attempt` and, if given, its status is `status`. */
 async function untilAttempt(process_, id, attempt, status) {
@@ -131,169 +155,142 @@ async function untilAttempt(process_, id, attempt, status) {
   throw new Error(`${process_}/${id} never reached attempt ${attempt}`)
 }
 
-const pickerItem = (page, text) => page.locator(`.mp-panel .sl-item:has-text("${text}")`).first()
+/** The top of a task's page: its mark, its name, its state in one line and its buttons. */
+const HEAD = 'main header.head'
+const LOG = 'main [role="log"]'
+const PANEL = 'main [role="tabpanel"]'
 
 const scenes = {
-  // README.md: the dashboard with the tutorial's tasks and both built-in strategies
-  // running, no markers, in light and dark for GitHub's two themes. Wider and sharper
-  // than the docs shots: it is the repo's first image.
-  readme: () => withSim('tutorial/screenshots/readme', async (page) => {
-    await page.waitForTimeout(60000)
-    for (const colorScheme of ['light', 'dark']) {
-      const view = await page.context().browser().newPage({ viewport: { width: 1440, height: 720 }, deviceScaleFactor: 2, colorScheme })
-      await view.goto(URL_, { waitUntil: 'networkidle' })
-      await openTask(view, 'dca')
-      await view.locator('.page-title').hover().catch(() => {})
-      await view.waitForTimeout(1500)
-      // Scroll the log so its top row is whole (a half-cut line looks broken),
-      // and end the image below the last whole row, so the bottom one isn't cut either.
-      const height = await view.evaluate(() => {
-        const body = document.querySelector('.log-body')
-        const row = body?.querySelector('.log-row')
-        if (!body || !row) return innerHeight
-        const pad = parseFloat(getComputedStyle(body).paddingTop)
-        const h = row.getBoundingClientRect().height
-        const max = body.scrollHeight - body.clientHeight
-        body.scrollTop = pad + Math.floor((max - pad) / h) * h
-        const whole = [...body.querySelectorAll('.log-row')].map((r) => r.getBoundingClientRect().bottom).filter((b) => b <= innerHeight)
-        return whole.length ? Math.ceil(Math.max(...whole)) + 4 : innerHeight
-      })
-      await view.screenshot({ path: join(OUT, `readme/dashboard-${colorScheme}.png`), clip: { x: 0, y: 0, width: 1440, height } })
-      await view.close()
+  // README.md: the page of the tutorial's quoting task with its log, no markers, in light
+  // and dark for GitHub's two themes. Sharper than the docs shots: it is the repo's first
+  // image. The simulated crowd is paused first, so no new line arrives between the two.
+  readme: () => withSim('tutorial/src/step5', async (page) => {
+    await page.waitForTimeout(20000)
+    const paused = await fetch(`${URL_}api/sim/crowd`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"paused": true}' })
+    if (!paused.ok) throw new Error(`could not pause the crowd: ${paused.status}`)
+    await page.waitForTimeout(2000)
+    for (const mode of ['light', 'dark']) {
+      const view = await newPage(page.context().browser(), { mode, scale: 2 })
+      await open(view, 'tasks/quote/btc', 1500)
+      const { bottom } = await boxOf(view, `${LOG} .line >> nth=9`)
+      await view.screenshot({ path: join(OUT, `readme/dashboard-${mode}.png`), clip: top(Math.ceil(bottom)) })
     }
   }),
 
   // first-process.md: the running task (1) and its log (2).
   'first-process': () => withSim('tutorial/src/step1', async (page) => {
     await page.waitForTimeout(8000)
-    await openTask(page, 'btc')
-    await mark(page, 'aside.sidebar button.row', { label: '1', pad: -3, badge: 'right' })
-    await mark(page, '.logs-main', { label: '2', pad: -6 })
-    await shot(page, 'tutorial/first-process', top(500))
+    await page.getByRole('link', { name: 'mid/btc' }).click()
+    await page.waitForTimeout(1200)
+    await mark(page, `${HEAD} h1`, { label: '1', pad: 6, badge: 'right', through: `${HEAD} .meta`, fit: true })
+    await mark(page, LOG, { label: '2', pad: 6 })
+    await shot(page, 'tutorial/first-process', top(520))
   }),
 
-  // state.md: the State panel, then the Sim tab's price buttons.
+  // state.md: the task's State tab, then the Simulator page's price buttons.
   state: () => withSim('tutorial/src/step2', async (page) => {
     await page.waitForTimeout(6000)
-    await openTask(page, 'btc')
-    await mark(page, 'section.states', { pad: -4 })
-    await shot(page, 'tutorial/state', top(400))
+    await open(page, 'tasks/mid/btc?tab=state')
+    await mark(page, `${PANEL} dl`, { pad: 5 })
+    await shot(page, 'tutorial/state', top(await under(page, `${PANEL} dl`)))
     await clearMarks(page)
-    await page.locator('nav.nav >> text=Sim').click()
-    await page.waitForTimeout(1200)
-    await mark(page, '.shocks', { pad: 5 })
-    await shot(page, 'tutorial/sim-tab', top(430))
+    await open(page, 'sim?tab=markets')
+    await mark(page, 'main button[aria-label^="Move the price of BTC by −1"]', { pad: 5, through: 'main button[aria-label^="Move the price of BTC by +1"]' })
+    await shot(page, 'tutorial/sim-tab', top(await under(page, 'main table')))
   }),
 
-  // params.md: the market picker, the filled start form, the started task's params, and
-  // the Overview's dashboard.
+  // params.md: the list of markets, the filled start form, the started task's params, and
+  // the page of a task for the docs' front page.
   params: () => withSim('tutorial/src/step3', async (page) => {
-    await page.setViewportSize({ width: WIDTH, height: 1000 })
     await openStartForm(page)
-    await page.locator('.mp-toggle').click()
-    await pickerItem(page, 'Simulator').click()
-    await pickerItem(page, 'Perpetuals').click()
-    await pickerItem(page, 'ETH').hover()
+    await page.locator(cell('market')).click()
+    await page.locator('[role="listbox"] [role="option"]').nth(1).hover()
     await page.waitForTimeout(800)
-    await mark(page, '.mp', { pad: 6 })
-    await shot(page, 'tutorial/market-picker', await padded(page, '.modal', 24))
+    await mark(page, '[role="listbox"]', { pad: 5 })
+    await shot(page, 'tutorial/market-picker', top(await under(page, 'main footer .acts')))
     await clearMarks(page)
-    await pickerItem(page, 'ETH').click()
-    await page.locator('.modal details.more > summary').click()
-    await page.fill('#field-every', '5')
-    await page.locator('#modal-title').click()
+    await page.locator('[role="option"]:has-text("sim:perp:ETH")').click()
+    await page.locator(cell('every')).click()
+    await page.keyboard.type('5')
     await page.waitForTimeout(400)
-    await mark(page, '.field:has(#field-market)', { label: '1', pad: 6 })
-    await mark(page, '.field:has(#field-every)', { label: '2', pad: 6 })
-    await shot(page, 'tutorial/start-form', await padded(page, '.modal', 24))
+    await mark(page, `main .cell:has(textarea[aria-label="market"])`, { label: '1', pad: 2, badge: 'right' })
+    await mark(page, `main .cell:has(textarea[aria-label="every"])`, { label: '2', pad: 2, badge: 'right' })
+    await shot(page, 'tutorial/start-form', top(await under(page, 'main footer .acts')))
     await clearMarks(page)
-    await page.locator('.modal-foot .btn.primary').click()
-    await page.setViewportSize({ width: WIDTH, height: 720 })
+    await page.locator('main footer .btn.primary').click()
     await page.waitForTimeout(11000)
-    await page.reload({ waitUntil: 'networkidle' })
-    await openTask(page, 'eth')
-    await mark(page, '.meta-item.params', { pad: 6 })
-    await shot(page, 'tutorial/params', top(400))
+    await page.getByRole('tab', { name: 'Params' }).click()
+    await page.waitForTimeout(600)
+    await mark(page, `${PANEL} dl`, { pad: 5 })
+    await shot(page, 'tutorial/params', top(await under(page, `${PANEL} dl`)))
     await clearMarks(page)
-    await openTask(page, 'btc')
-    await mark(page, 'aside.sidebar .body button.row >> nth=0', { label: '1', pad: -3, badge: 'right' })
-    await mark(page, 'section.states', { label: '2', pad: -4 })
-    await shot(page, 'tutorial/dashboard', top(560))
+    await open(page, 'tasks/mid/btc?tab=state')
+    await mark(page, `${HEAD} h1`, { label: '1', pad: 6, badge: 'right', through: `${HEAD} .meta`, fit: true })
+    await mark(page, `${PANEL} dl`, { label: '2', pad: 5 })
+    await shot(page, 'tutorial/dashboard', top(await under(page, `${PANEL} dl`)))
   }),
 
-  // requirements.md: the Graph tab's instances, with the requirement's edge.
+  // requirements.md: the running tasks as a graph, with the requirement's edge.
   requirements: () => withSim('tutorial/src/step4', async (page) => {
     await page.waitForTimeout(4000)
-    await openView(page, 'Graph')
-    await page.locator('.graph .tabs .tab:has-text("Instances")').click()
-    await page.waitForTimeout(1500)
-    await mark(page, '.edge-label', { pad: 5 })
-    await shot(page, 'tutorial/graph', top(370))
+    await open(page, 'processes?tab=requirements', 2500)
+    await mark(page, 'main svg.edges rect', { pad: 5 })
+    await shot(page, 'tutorial/graph', top(await under(page, 'main .frame', 20)))
   }),
 
-  // restarts.md: the reject preset switched on, then the attempts it caused.
+  // restarts.md: the reject fault switched on, then the runs it caused.
   restarts: () => withSim('tutorial/src/step5', async (page) => {
     await page.waitForTimeout(4000)
-    await openView(page, 'Sim')
-    await page.locator('.sim .tabs .tab:has-text("Faults")').click()
-    const reject = page.locator('button.cell[title^="reject"][title$="(sim:perp:BTC)"]')
+    await open(page, 'sim?tab=faults')
+    const reject = page.locator('main table.matrix button.cell[aria-label="reject on sim:perp:BTC"]')
     await reject.click()
-    await page.locator('.page-title').hover()
+    await page.locator('main h1').hover()
     await page.waitForTimeout(500)
-    await mark(page, 'button.cell.on', { pad: 4 })
-    await shot(page, 'tutorial/reject', top(330))
+    await mark(page, 'main table.matrix button.cell.on', { pad: 4 })
+    await shot(page, 'tutorial/reject', top(await under(page, 'main details > summary', 20)))
     await clearMarks(page)
     await untilAttempt('quote', 'btc', 3)
     await reject.click()
     await untilAttempt('quote', 'btc', 3, 'running')
     await page.waitForTimeout(3000)
-    await openView(page, 'Tasks')
-    await openTask(page, 'quote')
-    await page.locator('.tabs .tab:has-text("Attempts")').click()
-    await page.waitForTimeout(800)
-    await mark(page, '.meta-item:has-text("Attempt")', { label: '1', pad: 6 })
-    await mark(page, '.att-body table', { label: '2', pad: 6 })
-    const table = await page.locator('.att-body table').boundingBox()
-    await shot(page, 'tutorial/attempts', top(Math.ceil(table.y + table.height) + 20))
+    await open(page, 'tasks/quote/btc')
+    await mark(page, `${HEAD} .meta`, { label: '1', pad: 3, badge: 'right', fit: true })
+    await mark(page, `${LOG} .run`, { label: '2', pad: 5, through: `${LOG} > :last-child` })
+    await shot(page, 'tutorial/runs', top(await under(page, `${LOG} > *`)))
   }),
 
   // faults.md: the config's fault rules once they applied, and the position the jump left.
   faults: () => withSim('tutorial/src/step6', async (page) => {
     await page.waitForTimeout(47000)
-    await openView(page, 'Sim')
-    await page.locator('.sim .tabs .tab:has-text("Faults")').click()
-    await page.waitForTimeout(1000)
-    await mark(page, 'table.rules tr:nth-child(1) td:nth-child(6)', { pad: 6, through: 'table.rules tr:nth-child(2) td:nth-child(6)' })
-    await shot(page, 'tutorial/faults', { x: 0, y: 0, width: WIDTH, height: 490 })
+    await open(page, 'sim?tab=faults')
+    const applied = (row) => `main table[aria-label="Faults set"] tbody tr:nth-child(${row}) td.c-side .number`
+    await mark(page, applied(1), { pad: 6, through: applied(2) })
+    await shot(page, 'tutorial/faults', top(await under(page, `${PANEL} .tools`)))
     await clearMarks(page)
-    await page.locator('.sim .tabs .tab:has-text("Markets")').click()
-    await page.waitForTimeout(1000)
-    await mark(page, '.kv:has-text("position")', { pad: 5 })
-    await shot(page, 'tutorial/position', top(420))
+    await open(page, 'sim?tab=markets')
+    await mark(page, 'main td .number.long', { pad: 6 })
+    await shot(page, 'tutorial/position', top(await under(page, 'main table')))
   }),
 
-  // concepts/metrics.md: the cards of the sample's three metrics, a metric's drawer, and
-  // the top of the Metrics page. The wait fills a few minutes of the live charts.
+  // concepts/metrics.md: the sample's three metrics, the page of one of them, and what is out
+  // of band at the top of the Metrics page. The wait fills a few minutes of the charts.
   metrics: () => withSim('concepts/src/metrics', async (page) => {
     await page.waitForTimeout(240000)
-    await page.setViewportSize({ width: WIDTH, height: 2400 })
-    await page.goto(`${URL_}#metrics`, { waitUntil: 'networkidle' })
-    await page.waitForTimeout(3000)
-    await mark(page, '.mv .strip', { pad: 5 })
-    await shot(page, 'concepts/metrics-page', top(412))
-    await clearMarks(page)
-    for (const [i, name] of ['books', 'spread', 'read_time'].entries()) {
-      await mark(page, `.proc .card:has(.hit[aria-label="Open ${name}"])`, { label: `${i + 1}`, pad: 3 })
+    await open(page, 'metrics?group=processes', 3000)
+    for (const [i, name] of ['Books', 'Spread', 'Read time'].entries()) {
+      await mark(page, `${PANEL} a.row:has-text("${name}") .name`, { label: `${i + 1}`, pad: 3, badge: 'right', fit: true })
     }
-    await shot(page, 'concepts/metrics-cards', await padded(page, '.sec:has(.proc)', 20))
+    await shot(page, 'concepts/metrics-processes', top(await under(page, `${PANEL} a.row`)))
     await clearMarks(page)
-    await page.setViewportSize({ width: WIDTH, height: 760 })
-    await page.locator('.proc .card .hit[aria-label="Open spread"]').click({ force: true, position: { x: 60, y: 14 } })
-    await page.locator('.drawer .pick .opt:has-text("eth")').click()
-    await page.waitForTimeout(2500)
-    await mark(page, '.drawer .meta', { label: '1', pad: 6 })
-    await mark(page, '.drawer .explain', { label: '2', pad: 2 })
-    await shot(page, 'concepts/metrics-drawer', { x: 680, y: 0, width: WIDTH - 680, height: 760 })
+    await page.locator(`${PANEL} a.row:has-text("Spread")`).click()
+    await page.waitForTimeout(3000)
+    await mark(page, 'main .figure', { label: '1', pad: 5, badge: 'right', through: 'main .limits', fit: true })
+    await mark(page, `${PANEL} a.row`, { label: '2', pad: 2, through: `${PANEL} a.row >> nth=1` })
+    await shot(page, 'concepts/metric', top(await under(page, `${PANEL} a.row`)))
+    await clearMarks(page)
+    await open(page, 'metrics', 3000)
+    await mark(page, 'main ul[aria-label="Out of band"]', { pad: 5 })
+    await shot(page, 'concepts/metrics-page', top(await under(page, `${PANEL} .row`)))
   }),
 }
 

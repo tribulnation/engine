@@ -1,5 +1,5 @@
 import type {
-  FieldType, FormField, FormUnion, FormVariant, MarketFieldType, Process, Requirement, RestartPolicy,
+  FieldType, FormField, FormUnion, FormVariant, MarketFieldType, Process, RestartPolicy,
   SchemaProperty, SchemaVariant,
 } from './types'
 import { ACCOUNT_ID_FORMAT, EXCHANGE_ID_FORMAT, MARKET_ID_FORMAT, MARKET_SPEC_FORMAT } from './markets'
@@ -7,25 +7,20 @@ import { ASSET_ID_FORMAT } from './assets'
 
 // ── time ─────────────────────────────────────────────────────────────────────
 
+// One formatter each, made once: `toLocaleTimeString` builds one per call, which is the larger part of rendering a long list.
+const CLOCK = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false })
+const DAY = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' })
+
 export function fmtTime(iso: string | null | undefined): string {
   if (!iso) return '—'
   const d = new Date(iso)
-  const time = d.toLocaleTimeString('en', { hour12: false })
+  const time = CLOCK.format(d)
   if (d.toDateString() === new Date().toDateString()) return time
-  return `${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })} ${time}`
+  return `${DAY.format(d)} ${time}`
 }
 
 export function fmtLogTs(iso: string): string {
-  return new Date(iso).toLocaleTimeString('en', { hour12: false })
-}
-
-export function relTime(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
-  if (s < 60) return `${Math.floor(s)}s ago`
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
-  return `${Math.floor(s / 86400)}d ago`
+  return CLOCK.format(new Date(iso))
 }
 
 /** `42s`, `3m 5s`, `2h 10m` or `3d 4h`. */
@@ -44,11 +39,6 @@ export function uptime(iso: string | null | undefined): string {
   return fmtSeconds((Date.now() - new Date(iso).getTime()) / 1000)
 }
 
-export function dur(a: string | null | undefined, b: string | null | undefined): string {
-  if (!a || !b) return '—'
-  return fmtSeconds((new Date(b).getTime() - new Date(a).getTime()) / 1000)
-}
-
 // ── text ─────────────────────────────────────────────────────────────────────
 
 const ISO_DURATION = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/
@@ -62,13 +52,6 @@ export function fmtIsoDuration(v: string): string {
   return total < 60 && !Number.isInteger(total) ? `${total}s` : fmtSeconds(total)
 }
 
-/** The params a task runs with; unset (`None`) ones are left out. */
-export function fmtParams(p: Record<string, unknown> | null | undefined): string {
-  const set = Object.entries(p ?? {}).filter(([, v]) => v !== null && v !== undefined)
-  if (set.length === 0) return '—'
-  return set.map(([k, v]) => `${k}=${typeof v === 'string' ? fmtIsoDuration(v) : fmtValue(v)}`).join('  ')
-}
-
 export function fmtValue(v: unknown): string {
   if (v === undefined || v === null) return 'None'
   if (typeof v === 'string') return v
@@ -77,35 +60,6 @@ export function fmtValue(v: unknown): string {
   } catch {
     return String(v)
   }
-}
-
-export function shortSrc(name: string): string {
-  const p = (name || '').split('.')
-  return p.length > 2 ? '…' + p.slice(-2).join('.') : name
-}
-
-export function trunc(s: string | null | undefined, n: number): string {
-  if (!s) return ''
-  return s.length > n ? s.slice(0, n) + '…' : s
-}
-
-export function fmtRestart(r: RestartPolicy): string {
-  if (r.on === 'never') return 'never restarts'
-  const parts = [`on ${r.on}`]
-  if (r.delay) {
-    const backoff = r.backoff > 1 ? ` ×${r.backoff}` + (r.max_delay !== null ? ` ≤ ${r.max_delay}s` : '') : ''
-    parts.push(`after ${r.delay}s${backoff}`)
-  }
-  if (r.max_attempts !== null) parts.push(`max ${r.max_attempts} attempts`)
-  if (r.limit) parts.push(`≤ ${r.limit.max_restarts} per ${fmtSeconds(r.limit.within)}`)
-  return parts.join(' · ')
-}
-
-/** `feed → price-feed`, or just the process when the attribute has its name;
- * `books → book[]` for a `require_all`. */
-export function fmtRequirement(r: Requirement): string {
-  const target = r.all ? `${r.process}[]` : r.process
-  return r.name === r.process ? target : `${r.name} → ${target}`
 }
 
 // ── schema → form fields ─────────────────────────────────────────────────────
@@ -133,30 +87,9 @@ export function isUnion(f: Pick<FormField, 'union'>): f is Pick<FormField, 'unio
   return !!f.union
 }
 
-/**
- * A nested model that folds away in its form: optional, with only optional fields, and many of
- * them (a process's tuning `params`), so the form stays short while they keep their defaults.
- */
-export function isFoldable(f: Pick<FormField, 'type' | 'fields' | 'required'>): boolean {
-  return isNested(f) && !f.required && f.fields.length > FOLD_AFTER && f.fields.every(s => !s.required)
-}
-
-/** Nested models with more fields than this fold away (`isFoldable`). */
-const FOLD_AFTER = 6
-
-/** How many of an object's keys are set, blank ones aside. */
-export function setCount(value: unknown): number {
-  return isRecord(value) ? Object.values(value).filter(v => !isBlank(v)).length : 0
-}
-
 /** A field with inputs of its own further down: a nested object, a tagged union or a list of either. */
 export function isGroup(f: Pick<FormField, 'fields' | 'union'>): boolean {
   return !!f.fields || !!f.union
-}
-
-/** A field that takes a full row of its form: a group, a list, a market or asset (its picker opens under it) or JSON. */
-export function isWide(f: FormField): boolean {
-  return f.type === 'market-spec' || f.type === 'market' || f.type === 'asset' || !!f.item || isGroup(f) || !!f.json
 }
 
 /**
@@ -455,25 +388,6 @@ export function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * An item with `key` set to an edited value; a blank one removes the key, so the field
- * falls back to its default. Other keys, unknown ones included, are kept as they are.
- */
-export function withField(item: Record<string, unknown>, key: string, v: unknown): Record<string, unknown> {
-  const next = { ...item }
-  if (isBlank(v)) delete next[key]
-  else next[key] = v
-  return next
-}
-
-/**
- * Where in a list an API validation issue is, from its `loc` (`['hedges', 0, 'market']`):
- * `item 1 → market`; empty for an issue that isn't about one item.
- */
-export function issuePath(loc: (string | number)[]): string {
-  return typeof loc[1] === 'number' ? pathWords(locPath(loc.slice(1))) : ''
-}
-
-/**
  * The items of a list of objects to send: all but the empty objects and blank items. With a
  * tagged union's `tag`, an object with nothing but its tag is empty too.
  */
@@ -489,13 +403,6 @@ export function canonical(v: unknown): string {
     ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]]))
     : x)
 }
-
-/**
- * The context key a form sets when it sends `pruneValues` of its values: there a nested
- * object's blank inputs stand for its field's default (`nestedFields`), elsewhere the object
- * is sent as it is, so they stand for its model's defaults.
- */
-export const PRUNED_FORM = Symbol('pruned form')
 
 /**
  * A nested object's fields, each defaulting to its value in the object's own default where
@@ -590,10 +497,16 @@ export function issuesByPath(errors: unknown): Issues {
   if (!Array.isArray(errors)) return out
   for (const e of errors as { loc?: unknown[], msg?: string }[]) {
     const path = locPath(e.loc ?? [])
-    const msg = e.msg ?? 'invalid'
+    // Without the prefix pydantic puts before a validator's own words.
+    const msg = (e.msg ?? 'invalid').replace(/^(Value|Assertion) error, (?=.)/, '')
     out[path] = out[path] ? `${out[path]}; ${msg}` : msg
   }
   return out
+}
+
+/** Issues the engine found in the request as a whole (`body.params.depth`), by their path in the params, as those it finds in the params are. */
+export function paramIssues(issues: Issues): Issues {
+  return Object.fromEntries(Object.entries(issues).map(([path, msg]) => [path.replace(/^body\.params(\.|$)/, ''), msg]))
 }
 
 /**
@@ -674,13 +587,6 @@ export function strayIssues(issues: Issues, fields: FormField[], values: unknown
   return Object.fromEntries(Object.entries(issues).filter(([p]) => !shown.has(p)))
 }
 
-/** Why a field holding unfinished text can't be sent yet; for a group, which input of it does. */
-export function unfinishedText(f: FormField | undefined): string {
-  if (f?.json) return 'Not valid JSON.'
-  if (f && isGroup(f)) return 'An input in it is not a number or JSON yet.'
-  return 'Not a number.'
-}
-
 export function initialValues(proc: Process | null | undefined): Record<string, unknown> {
   const vals: Record<string, unknown> = {}
   for (const f of formFields(proc)) {
@@ -734,17 +640,6 @@ export function optionLabel(v: unknown): string {
   return String(v).replace(/_/g, ' ')
 }
 
-/**
- * One item of a list: "maker" of `Makers`, by the list's title; for a title with no plural,
- * the item model's name in words ("listen market" of `ListenMarket`); else "item".
- */
-export function itemNoun(title: string, itemTitle?: string): string {
-  const t = title.trim().toLowerCase()
-  if (/[^s]s$/.test(t) && !t.includes(' ')) return t.slice(0, -1)
-  const words = itemTitle?.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g)
-  return words?.length ? words.map(w => w.toLowerCase()).join(' ') : 'item'
-}
-
 /** Names written their own way. */
 const BRANDS: Record<string, string> = { dydx: 'dYdX' }
 
@@ -782,52 +677,9 @@ export function noneText(f: Pick<FormField, 'description' | 'default' | 'require
   return m ? plainly(m[1].trim()) : undefined
 }
 
-/** A field's placeholder: its default, or what leaving it blank means (`not set` when the schema doesn't say). */
-export function fieldPlaceholder(f: FormField): string {
-  if (f.default != null && typeof f.default !== 'object') return String(f.default)
-  return noneText(f) ?? f.hint ?? (f.default === null && !f.required ? 'not set' : '')
-}
-
-/** Whether a field's placeholder is words (what a blank means) and not a value (its default). */
-export function placeholderIsWords(f: FormField): boolean {
-  return !(f.default != null && typeof f.default !== 'object') && !(noneText(f) === undefined && f.hint)
-}
-
-/**
- * What a number field's description says 0 does (`0 only closes a short`, `(0 would silently
- * quote nothing)`), when its value, or the default a blank takes, is 0: "Only closes a short".
- */
-export function zeroNote(f: Pick<FormField, 'type' | 'description' | 'default'>, value: unknown): string | undefined {
-  if (f.type !== 'number' && f.type !== 'integer') return undefined
-  const v = isBlank(value) ? f.default : value
-  if (isBlank(v) || typeof v === 'object' || Number(v) !== 0) return undefined
-  const m = /(?:^|[;.(]\s*)0(?::| means)? ([^;.)]+)/.exec(f.description ?? '')
-  const text = m?.[1].trim()
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : undefined
-}
-
 /** A description in parts, its `code` spans told apart, so the backticks aren't shown. */
 export function codeSpans(text: string): { text: string, code: boolean }[] {
   return text.split('`').map((t, i) => ({ text: t, code: i % 2 === 1 })).filter(p => p.text)
-}
-
-/**
- * Whether a segmented control's choices go one under the other at phone width: more than two
- * whose names wouldn't share a row, so none wraps onto a row of its own.
- */
-export function stacksNarrow(labels: string[]): boolean {
-  return labels.length > 2 && labels.reduce((n, l) => n + l.length, 0) > 24
-}
-
-/** What the expander of a form's folded optional inputs says: "34 optional settings · defaults", "· 2 set" once some are. */
-export function foldLabel(count: number, set: number): string {
-  return `${count} optional ${count === 1 ? 'setting' : 'settings'} · ${set ? `${set} set` : 'defaults'}`
-}
-
-/** What a pair of toggles sharing a cell is called: buy and sell are the sides quoted; else nothing. */
-export function pairLabel(fields: Pick<FormField, 'key'>[]): string {
-  const keys = fields.map(f => f.key).sort().join(' ')
-  return keys === 'buy sell' ? 'Sides' : ''
 }
 
 /**
@@ -851,19 +703,6 @@ export function restartSentence(r: RestartPolicy): string {
   return `${s}${caps.length ? `; ${caps.join(', ')}` : ''}.`
 }
 
-/**
- * What a label says on hover, each fact on its line: the description, the type, whether the
- * field is required or what it defaults to, and what a text value looks like.
- */
-export function fieldTip(f: FormField): string {
-  const facts = [
-    fieldLabel(f),
-    f.required ? 'required' : `default ${f.default == null ? 'none' : typeof f.default === 'object' ? fmtValue(f.default) : String(f.default)}`,
-    ...(f.hint ? [`looks like ${f.hint}`] : []),
-  ]
-  return [f.description, facts.join(' · ')].filter(Boolean).join('\n')
-}
-
 /** Whether a value is set to something other than the field's default (a blank one isn't). */
 export function isSet(f: Pick<FormField, 'default'>, v: unknown): boolean {
   if (isBlank(v)) return false
@@ -872,41 +711,4 @@ export function isSet(f: Pick<FormField, 'default'>, v: unknown): boolean {
   if (f.default === undefined || f.default === null) return true
   if (typeof v !== 'object' && typeof f.default !== 'object') return String(v) !== String(f.default)
   return canonical(v) !== canonical(f.default)
-}
-
-/**
- * A model's fields in the order its form shows them: what must be filled in first, then the
- * optional inputs (shown lighter), then its groups (nested models and lists), each in the
- * schema's order.
- */
-export function fieldTiers(fields: FormField[]): { main: FormField[], optional: FormField[], groups: FormField[] } {
-  const scalars = fields.filter(f => !isGroup(f))
-  return {
-    main: scalars.filter(f => f.required),
-    optional: scalars.filter(f => !f.required),
-    groups: fields.filter(isGroup),
-  }
-}
-
-/** Fields as the cells of a form's grid: toggles next to each other share one cell (buy and sell). */
-export function fieldCells(fields: FormField[]): FormField[][] {
-  const cells: FormField[][] = []
-  for (const f of fields) {
-    const last = cells[cells.length - 1]
-    if (f.type === 'boolean' && last && last[0].type === 'boolean') last.push(f)
-    else cells.push([f])
-  }
-  return cells
-}
-
-/** Whether an issue is at `path` or below it. */
-export function hasIssueAt(issues: Issues, path: string | null): boolean {
-  return path !== null && Object.keys(issues).some(p => p === path || p.startsWith(`${path}.`))
-}
-
-export function fmtDefault(v: unknown): string {
-  if (v === undefined || v === null) return 'None'
-  if (typeof v === 'string') return `'${v}'`
-  if (typeof v === 'object') return fmtValue(v)
-  return String(v)
 }

@@ -116,9 +116,9 @@ tn engine sim
 
 ## Break it
 
-Open the **Sim** tab, then **Faults**. Click the `reject` cell of `sim:perp:BTC`:
+Click **SIM**, then the **Faults** tab. Under **Switch on**, click the `reject` cell of `sim:perp:BTC`:
 
-![The Faults tab of the Sim page: a grid of fault presets per market. The reject cell of sim:perp:BTC is on and outlined in red.](../media/tutorial/reject.png)
+![The Faults tab of the Simulator page: the reject fault set on sim:perp:BTC, for 50 % of calls, and under "Switch on" a grid of ready-made faults per account and market. The reject cell of sim:perp:BTC is on and outlined in red.](../media/tutorial/reject.png)
 
 The simulated venue now refuses half of the orders. Watch the terminal until one fails:
 
@@ -131,11 +131,13 @@ tribulnation.sdk.core.exc.OrderRejected: OrderRejected(sim: rejected)
 09:20:36  quote.Quote                               bid 0.01 at 59418.2
 ```
 
-The run failed, `shutdown('error')` cancelled the bid, and 2 seconds later a new attempt was quoting again. Click the cell off.
+The run failed, `shutdown('error')` cancelled the bid, and 2 seconds later a new attempt was quoting again. Click the cell again to switch the fault off.
 
-Back in **Tasks**, `quote/btc` shows which attempt it is on (1). Its **Attempts** tab lists every one, with the error that ended it (2):
+Open `quote/btc` from **Tasks**. Until the new attempt has run for a minute, its page says which try it is on (1) and shows the last error. Its log has a heading per attempt, the newest open (2):
 
-![The task quote/btc, running. Its attempt number is marked 1. The Attempts tab, marked 2, lists the running attempt and, below it, the earlier ones, each ended by OrderRejected and each with a Traceback button.](../media/tutorial/attempts.png)
+![The page of the task quote/btc. Marked 1, under its name: how long it has been running and which try it is on. Below it, the last error, OrderRejected, with its traceback folded. Marked 2, the log: the newest run open, with its bids, above the earlier runs, each marked failed and folded.](../media/tutorial/runs.png)
+
+Click an earlier run to see its lines, the error and its traceback among them.
 
 ## Stop it
 

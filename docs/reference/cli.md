@@ -113,7 +113,7 @@ It prints one line per finding and one `colocated:` line per colocation group, t
 
 ### The graph JSON
 
-`tn engine graph` prints the configured processes, and every process they require, as JSON; `-o FILE` writes it to a file. The top level is `{"version": 3, "processes": [...]}`. Each node describes one class: name, source, docstring, restart policy, params, requirements and every member. The manager serves the same node as each process's `declaration`, and the dashboard's Graph view draws it.
+`tn engine graph` prints the configured processes, and every process they require, as JSON; `-o FILE` writes it to a file. The top level is `{"version": 3, "processes": [...]}`. Each node describes one class: name, source, docstring, restart policy, params, requirements and every member. The manager serves the same node as each process's `declaration`, and the **Requirements** tab of the dashboard's Processes page draws it.
 
 ### The config schema
 
@@ -139,7 +139,7 @@ balance = "100000"
 asset = "BTC"
 ```
 
-This defines the market `a:perp:BTC`. In the start form, the market picker lists each sim account as *Simulator* with its markets under `perp`, quoted in the account's `quote`, so browsing to `a` › `perp` › `BTC` fills in `a:perp:BTC`. A market's base is its `[sim.assets]` name, so a form whose `AssetId` is that name (`btc`) lists its markets first, and the asset picker lists the sim assets named like an asset ID (lowercase) by that name, ahead of the catalogue's. They take their display name and icon from the market catalogue asset of that ID or symbol (`btc` shows as Bitcoin), and list without the catalogue too. The picker follows the `[sim]` table of the current generation, and `[accounts.*]` in the same file are listed after the sim accounts. The dashboard's Sim panel moves prices, changes crowd books, injects faults and kills tasks. A run is a series of generations over one venue: a restart stops the tasks, reloads the config and its modules and starts the next generation, keeping the venue unless `[sim]` changed or a task of the old generation is still running.
+This defines the market `a:perp:BTC`. In the start form, a market's cell lists it as `a:perp:BTC`, *BTC/USDC perp, Simulator*, quoted in the account's `quote`. A market's base is its `[sim.assets]` name, so a form whose `AssetId` is that name (`btc`) lists its markets first, and an asset's cell lists the sim assets named like an asset ID (lowercase) by that name, ahead of the catalogue's. They take their display name and icon from the market catalogue asset of that ID or symbol (`btc` shows as Bitcoin), and list without the catalogue too. These lists follow the `[sim]` table of the current generation, and `[accounts.*]` in the same file are listed after the sim accounts. The dashboard's Simulator page (**SIM** at the top right) moves prices, changes crowd books, injects faults and checks what the tasks did to the venue; a task's **⋯** menu kills it, to restart it or to leave it down. A run is a series of generations over one venue: a restart stops the tasks, reloads the config and its modules and starts the next generation, keeping the venue unless `[sim]` changed or a task of the old generation is still running.
 
 `seed` fixes the random draws, with faults and funding on their own generators, but a run is not repeatable: the venue ticks on the real clock. For tests, see [`simulate()`](python.md#the-simulator-in-tests).
 

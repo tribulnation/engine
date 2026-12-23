@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { Process, ProcessSchema, StackKind } from './types'
 import {
-  canonical, fieldCells, fmtIsoDuration, fmtParams, fieldIssue, fieldLabel, fieldPlaceholder, fieldTiers, fieldTip, fieldUnit, formFields, hasIssueAt, initialValues, isSet,
-  isWide, issuePath, issuesByPath, itemNoun, labelText, listItems, noneText, optionLabel,
-  codeSpans, displayName, foldLabel, pairLabel, placeholderIsWords, restartSentence, stacksNarrow, zeroNote,
-  nestedFields, objectItemFields, ownIssue, pathWords, pruneValues, strayIssues, switchVariant, unfinishedText,
-  variantOf, variantPath, withField,
+  canonical, fmtIsoDuration, fieldIssue, fieldLabel, fieldUnit, formFields, initialValues, isSet,
+  issuesByPath, labelText, listItems, noneText, optionLabel, paramIssues,
+  codeSpans, displayName, restartSentence,
+  nestedFields, objectItemFields, ownIssue, pathWords, pruneValues, strayIssues, switchVariant,
+  variantOf, variantPath,
 } from './utils'
 import hedgerSchema from './fixtures/hedger-schema.json'
 import formsSchema from './fixtures/forms-schema.json'
@@ -90,25 +90,10 @@ describe('lists of objects', () => {
 })
 
 describe('list items', () => {
-  it('drop a cleared field so it takes its default, and keep the rest', () => {
-    const item = { market: { market: 'hl::BNB', multiplier: '1' }, slippage: '0.002', extra: 1, unset: null }
-    expect(withField(item, 'slippage', null)).toEqual({ market: item.market, extra: 1, unset: null })
-    expect(withField(item, 'slippage', '')).not.toHaveProperty('slippage')
-    expect(withField(item, 'max_long_notional', 5000)).toEqual({ ...item, max_long_notional: 5000 })
-    expect(item.slippage).toBe('0.002')
-  })
-
   it('leave out only empty rows', () => {
     expect(listItems([{}, { a: null }, '', null, 'hl::BNB', { market: 'x' }])).toEqual([
       { a: null }, 'hl::BNB', { market: 'x' },
     ])
-  })
-
-  it('locate API issues within an item', () => {
-    expect(issuePath(['hedges', 0, 'market', 'market'])).toBe('item 1 → market → market')
-    expect(issuePath(['hedges', 2])).toBe('item 3')
-    expect(issuePath(['slippage'])).toBe('')
-    expect(issuePath(['by_name', 'a'])).toBe('')
   })
 })
 
@@ -137,8 +122,6 @@ describe('stack kind forms', () => {
     expect(groupField('makers').fields?.find(f => f.key === 'overrides')?.json).toBe(true)
     expect(groupField('hedger').fields?.[0].json).toBeUndefined()
     expect(field(formsSchema, 'numbers').json).toBe(true)
-    expect(unfinishedText(groupField('extra'))).toBe('Not valid JSON.')
-    expect(unfinishedText(groupField('makers'))).toBe('An input in it is not a number or JSON yet.')
   })
 
   it('take decimals as strings, nullable ones too', () => {
@@ -147,7 +130,6 @@ describe('stack kind forms', () => {
     expect(fieldLabel(notional)).toBe('decimal')
     expect(groupField('floor')).toMatchObject({ type: 'number', decimal: true, default: null })
     expect(groupField('makers').fields?.find(f => f.key === 'quote')?.fields?.[0].decimal).toBeUndefined()
-    expect(unfinishedText(notional)).toBe('Not a number.')
   })
 
   it('take a float | str with a number default as a number, not a decimal', () => {
@@ -227,6 +209,14 @@ describe('stack kind forms', () => {
   })
 })
 
+describe('issues the engine found in the request as a whole', () => {
+  it('are keyed as those it finds in the params, so they land on the same cells', () => {
+    const whole = issuesByPath([{ loc: ['body', 'params', 'order_notional'], msg: 'Input should be a valid decimal' }, { loc: ['body', 'params'], msg: 'bad' }])
+    expect(paramIssues(whole)).toEqual({ order_notional: 'Input should be a valid decimal', '': 'bad' })
+    expect(paramIssues({ depth: 'too big' })).toEqual({ depth: 'too big' })
+  })
+})
+
 describe('issues on loc paths', () => {
   const issues = issuesByPath([
     { loc: ['hedger', 'market'], msg: 'Field required' },
@@ -291,7 +281,6 @@ describe('tagged unions', () => {
   it('give a list of makers a variant per process, with each one\'s fields typed as elsewhere', () => {
     expect(makers).toMatchObject({ type: 'array', fields: undefined, json: undefined })
     expect(fieldLabel(makers)).toBe('array[object]')
-    expect(isWide(makers)).toBe(true)
     expect(union.tag).toBe('process')
     expect(union.variants.map(v => [v.value, v.title, v.loc])).toEqual([
       ['market-maker', 'MarketMaker', 'market-maker'],
@@ -396,7 +385,8 @@ describe('tagged unions', () => {
     expect(fieldIssue(issues, 'makers.0.market-maker.market', v.fields[0])).toBe('Field required')
     expect(fieldIssue(issues, 'makers.0.market-maker.params', v.fields.find(f => f.key === 'params')!)).toBe('ttl: bad')
     expect(fieldIssue(issues, 'makers', makers)).toBeUndefined()
-    expect(ownIssue(issues, 'makers.2', union, { process: 'spread-maker' })).toBe('Value error, sell needs a floor')
+    // Without the prefix pydantic puts before a validator's own words.
+    expect(ownIssue(issues, 'makers.2', union, { process: 'spread-maker' })).toBe('sell needs a floor')
     expect(ownIssue(issues, 'makers.1', union, { process: 'x' })).toMatch(/does not match/)
     expect(variantPath(union, 'makers.0', { process: 'market-maker' })).toBe('makers.0.market-maker')
     expect(variantPath(union, 'makers.0', { process: 'x' })).toBeNull()
@@ -439,41 +429,18 @@ describe('labels', () => {
     expect(labelText({ ...f, key: 'market', title: 'market', type: 'market-spec' })).toBe('Market')
   })
 
-  it('put the type, the default and the description on hover', () => {
-    expect(fieldTip({ ...f, type: 'number', decimal: true, default: '0.001', description: 'Margin through the book' })).toBe('Margin through the book\ndecimal · default 0.001')
-    expect(fieldTip({ ...f, type: 'number', default: null })).toBe('float · default none')
-    expect(fieldTip({ ...f, type: 'string', required: true, hint: '^[a-z]+$' })).toBe('str · required · looks like ^[a-z]+$')
-  })
-
   it('say what a blank input stands for', () => {
     expect(noneText({ default: null, required: false, description: 'Largest long (None: unlimited)' })).toBe('unlimited')
     expect(noneText({ default: null, required: false, description: 'Largest long' })).toBeUndefined()
     expect(noneText({ default: '1', required: false, description: 'x (None: unlimited)' })).toBeUndefined()
-    expect(fieldPlaceholder({ ...f, type: 'number', default: '1' })).toBe('1')
-    expect(fieldPlaceholder({ ...f, type: 'number', default: null, description: 'Leverage (None: left as it is)' })).toBe('unchanged')
-    expect(fieldPlaceholder({ ...f, type: 'number', default: null })).toBe('not set')
     // In the words of who fills the form in, not the schema's.
     expect(noneText({ default: null, required: false, description: "Collateral id (None: the SDK's)" })).toBe('account default')
     expect(noneText({ default: null, required: false, description: "Slippage here (None: the hedger's)" })).toBe('same as hedger')
-    // Words aren't set like a value: a default is one, a pattern too.
-    expect(placeholderIsWords({ ...f, type: 'number', default: null })).toBe(true)
-    expect(placeholderIsWords({ ...f, type: 'number', default: '1' })).toBe(false)
-    expect(placeholderIsWords({ ...f, type: 'string', required: true, hint: 'market-id' })).toBe(false)
-    expect(fieldPlaceholder({ ...f, type: 'string', required: true, hint: 'market-id' })).toBe('market-id')
-    expect(fieldPlaceholder({ ...f, type: 'string', required: true })).toBe('')
   })
 
-  it('name an enum value and one item of a list', () => {
+  it('name an enum value', () => {
     expect(optionLabel('cancel_place')).toBe('cancel place')
     expect(optionLabel(3)).toBe('3')
-    expect(itemNoun('Makers')).toBe('maker')
-    expect(itemNoun('Hedges')).toBe('hedge')
-    expect(itemNoun('Listen')).toBe('item')
-    expect(itemNoun('Listen', 'ListenMarket')).toBe('listen market')
-    expect(itemNoun('Hedges', 'HedgeMarket')).toBe('hedge')
-    expect(itemNoun('Legs USD', 'USDLeg2')).toBe('usd leg 2')
-    expect(itemNoun('Hedge Markets')).toBe('item')
-    expect(itemNoun('Address')).toBe('item')
   })
 })
 
@@ -491,21 +458,6 @@ describe('names and notes in the reader\'s words', () => {
     expect(displayName('')).toBe('')
   })
 
-  it('says what a 0 does, when the description does and the value is 0', () => {
-    const long = { ...f, default: '0', description: 'Largest long the task may open; 0 only closes a short' }
-    expect(zeroNote(long, undefined)).toBe('Only closes a short')
-    expect(zeroNote(long, '')).toBe('Only closes a short')
-    expect(zeroNote(long, '0.0')).toBe('Only closes a short')
-    expect(zeroNote(long, '5000')).toBeUndefined()
-    expect(zeroNote({ ...f, default: null, description: 'Quote size (0 would silently quote nothing)' }, 0)).toBe('Would silently quote nothing')
-    expect(zeroNote({ ...f, default: null, description: 'Quote size (0 would silently quote nothing)' }, null)).toBeUndefined()
-    expect(zeroNote({ ...f, default: 0, description: 'Net notional left unhedged. 0 hedges every fill' }, null)).toBe('Hedges every fill')
-    // A number that starts with 0 isn't one, nor is a 0 mid-sentence.
-    expect(zeroNote({ ...f, default: 0, description: 'Relative (0.001 = 10 bps)' }, 0)).toBeUndefined()
-    expect(zeroNote({ ...f, default: 0, description: 'On a fine tick, 0 chases every tick' }, 0)).toBeUndefined()
-    expect(zeroNote({ ...long, type: 'string' }, '0')).toBeUndefined()
-  })
-
   it('tells the code in a description apart', () => {
     expect(codeSpans('Least edge, in bps (`long_pnl` = bps / 1e4)')).toEqual([
       { text: 'Least edge, in bps (', code: false }, { text: 'long_pnl', code: true }, { text: ' = bps / 1e4)', code: false },
@@ -513,23 +465,12 @@ describe('names and notes in the reader\'s words', () => {
     expect(codeSpans('plain')).toEqual([{ text: 'plain', code: false }])
   })
 
-  it('words the expander, the pair of sides and the restart policy', () => {
-    expect(foldLabel(34, 0)).toBe('34 optional settings · defaults')
-    expect(foldLabel(1, 0)).toBe('1 optional setting · defaults')
-    expect(foldLabel(12, 2)).toBe('12 optional settings · 2 set')
-    expect(pairLabel([{ key: 'buy' }, { key: 'sell' }])).toBe('Sides')
-    expect(pairLabel([{ key: 'dry_run' }, { key: 'post_only' }])).toBe('')
+  it('words the restart policy', () => {
     const r = { on: 'error' as const, delay: 1, max_attempts: 5, limit: null, backoff: 2, max_delay: 30, reset_after: 60 }
     expect(restartSentence(r)).toBe('Restarts on error after 1s, doubling up to 30s; 5 attempts at most.')
     expect(restartSentence({ ...r, on: 'never' })).toBe('Never restarts.')
     expect(restartSentence({ ...r, on: 'always', delay: 0, max_attempts: null, limit: { max_restarts: 3, within: 600 } })).toBe('Always restarts; at most 3 per 10m.')
     expect(restartSentence({ ...r, backoff: 1.5, max_delay: null, max_attempts: null })).toBe('Restarts on error after 1s, ×1.5 each time.')
-  })
-
-  it('stacks a segmented control at phone width only when its choices would not share a row', () => {
-    expect(stacksNarrow(['Market maker', 'dYdX market maker', 'Spread maker'])).toBe(true)
-    expect(stacksNarrow(['cancel place', 'replace'])).toBe(false)
-    expect(stacksNarrow(['a', 'b', 'c'])).toBe(false)
   })
 })
 
@@ -550,40 +491,6 @@ describe('what a form shows first', () => {
     expect(isSet({ default: { a: 1 } }, { a: 1 })).toBe(false)
     expect(isSet({ default: [] }, [{ market: 'x' }])).toBe(true)
   })
-
-  it('orders a model\'s fields: required, optional, then groups', () => {
-    const fields = [
-      { ...f, key: 'opt', default: 1 },
-      { ...f, key: 'params', type: 'object' as const, fields: [], default: {} },
-      { ...f, key: 'req', required: true, default: undefined },
-      { ...f, key: 'opt2', default: 2 },
-      { ...f, key: 'legs', type: 'array' as const, fields: [], required: true, default: undefined },
-    ]
-    const tiers = fieldTiers(fields)
-    expect(tiers.main.map(x => x.key)).toEqual(['req'])
-    expect(tiers.optional.map(x => x.key)).toEqual(['opt', 'opt2'])
-    expect(tiers.groups.map(x => x.key)).toEqual(['params', 'legs'])
-  })
-
-  it('pairs toggles next to each other in one cell', () => {
-    const b = (key: string) => ({ ...f, key, type: 'boolean' as const, default: true })
-    const cells = fieldCells([{ ...f, key: 'a', default: 1 }, b('buy'), b('sell'), { ...f, key: 'c', default: 1 }, b('post_only')])
-    expect(cells.map(c => c.map(x => x.key))).toEqual([['a'], ['buy', 'sell'], ['c'], ['post_only']])
-  })
-
-  it('finds an issue at a path or below it', () => {
-    const issues = { 'makers.0.market-maker.params.skew_bps': 'x' }
-    expect(hasIssueAt(issues, 'makers.0.market-maker.params')).toBe(true)
-    expect(hasIssueAt(issues, 'makers.0.market-maker.params.skew_bps')).toBe(true)
-    expect(hasIssueAt(issues, 'makers.0.market-maker.params.adverse')).toBe(false)
-    expect(hasIssueAt(issues, null)).toBe(false)
-  })
-
-  it('gives a market a full row, so its id is never cut', () => {
-    expect(isWide({ ...f, type: 'market', default: undefined })).toBe(true)
-    expect(isWide({ ...f, type: 'exchange', default: undefined })).toBe(false)
-    expect(isWide({ ...f, default: 1 })).toBe(false)
-  })
 })
 
 describe('task params', () => {
@@ -594,12 +501,5 @@ describe('task params', () => {
     expect(fmtIsoDuration('PT0.5S')).toBe('0.5s')
     expect(fmtIsoDuration('sim:perp:BTC')).toBe('sim:perp:BTC')
     expect(fmtIsoDuration('P')).toBe('P')
-  })
-
-  it('leaves unset params out', () => {
-    expect(fmtParams({ market: 'sim:perp:BTC', every: 'PT5S', max_price: null }))
-      .toBe('market=sim:perp:BTC  every=5s')
-    expect(fmtParams({ max_price: null })).toBe('—')
-    expect(fmtParams(null)).toBe('—')
   })
 })

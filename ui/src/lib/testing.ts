@@ -35,7 +35,7 @@ export function fakeEngine(answer: (c: Call) => Reply): Call[] {
     calls.push(c)
     const r = answer(c)
     const status = r.status ?? 200
-    return { ok: status < 300, status, statusText: String(status), json: async () => r.json } as Response
+    return { ok: status < 300, status, statusText: String(status), json: async () => r.json, text: async () => r.json === undefined ? '' : JSON.stringify(r.json) } as Response
   }) as typeof fetch
   return calls
 }

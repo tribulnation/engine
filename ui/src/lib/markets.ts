@@ -66,13 +66,6 @@ export function formatExchangeId({ account, exchange }: ExchangeRef): string {
   return `${account}:${exchange}`
 }
 
-/** Split an exchange ID; the exchange segment may be empty but has no further colons. */
-export function parseExchangeId(id: string): ExchangeRef | null {
-  const first = id.indexOf(':')
-  if (first <= 0 || id.indexOf(':', first + 1) >= 0) return null
-  return { account: id.slice(0, first), exchange: id.slice(first + 1) }
-}
-
 /** The three segments of `<account_id>:<exchange_id>:<market_id>`. */
 export type MarketRef = {
   account: string
@@ -139,58 +132,6 @@ export function marketPair(market: MarketEntry, assets: Record<string, MarketAss
   const base = assets[market.base]?.symbol ?? market.base
   const quote = assets[market.quote]?.symbol ?? market.quote
   return `${base}/${quote}`
-}
-
-const KIND_SHORT: Record<MarketKind, string> = { spot: 'spot', margin: 'margin', perp: 'perp' }
-
-/** What an ID names, in the catalogue's words: the venue, and for a market its pair and kind. */
-export type MarketName = {
-  /** The account's venue name, e.g. `Hyperliquid` */
-  venue: string
-  icon?: string
-  /** `BTC/USDC`, once the account's listing has the market */
-  pair?: string
-  /** `perp`, `spot` or `margin` */
-  kind?: string
-}
-
-/**
- * The name of an account, exchange or market ID, from the accounts and the listings loaded so
- * far; null for an ID of no known account. The pair is left out while the listing lacks the market.
- */
-export function marketName(id: string, accounts: MarketAccount[], listings: Record<string, MarketListing | undefined> = {}): MarketName | null {
-  const first = id.indexOf(':')
-  const account = accounts.find(a => a.id === (first < 0 ? id : id.slice(0, first)))
-  if (!account) return null
-  const name: MarketName = { venue: account.name, icon: account.icon }
-  const ref = parseMarketId(id)
-  const exchange = ref && listings[account.id]?.exchanges.find(e => e.id === ref.exchange)
-  const market = ref && exchange ? exchange.markets.find(m => m.id === ref.market) : undefined
-  if (exchange && market) {
-    name.pair = marketPair(market, listings[account.id]!.assets)
-    name.kind = KIND_SHORT[exchange.kind]
-  }
-  return name
-}
-
-export function accountTerms(account: MarketAccount): string[] {
-  return [account.name, account.id, account.venue]
-}
-
-export function exchangeTerms(exchange: MarketExchange): string[] {
-  return [exchangeLabel(exchange), exchange.id, exchange.kind]
-}
-
-/** Search terms of a market: its ID, base and quote symbols, and base name. */
-export function marketTerms(
-  assets: Record<string, MarketAsset>,
-): (market: MarketEntry) => string[] {
-  return market => [
-    market.id,
-    assets[market.base]?.symbol ?? market.base,
-    assets[market.quote]?.symbol ?? market.quote,
-    assets[market.base]?.name ?? '',
-  ]
 }
 
 // Listings change at most daily, so each is fetched once per page load. Failed

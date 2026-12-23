@@ -4,10 +4,9 @@ from contextlib import suppress
 import asyncio
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from tribulnation.engine.manager.api import UI_DIR
+from tribulnation.engine.manager.api import UI_DIR, UiFiles
 from tribulnation.engine.manager.wire import HealthData, SnapshotEvent
 
 RETIRED = 1012
@@ -87,5 +86,5 @@ def down_app() -> FastAPI:
     raise HTTPException(status_code=503, detail='no sim generation is running')
 
   if UI_DIR.exists():
-    app.mount('/', StaticFiles(directory=UI_DIR, html=True), name='ui')
+    app.mount('/', UiFiles(directory=UI_DIR, html=True), name='ui')
   return app

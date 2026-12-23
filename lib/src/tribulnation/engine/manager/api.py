@@ -3,6 +3,7 @@
 from typing_extensions import Annotated
 from pathlib import Path
 import asyncio
+import os
 
 from fastapi import (
   APIRouter,
@@ -15,7 +16,10 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.responses import Response
 from starlette.routing import Route
+from starlette.types import Scope
 from pydantic_core import to_jsonable_python
 
 from tribulnation.engine.analysis.graph import colocation_groups
@@ -66,6 +70,18 @@ from .wire import (
 )
 
 UI_DIR = Path(__file__).parent.parent / 'ui'
+
+
+class UiFiles(StaticFiles):
+  """The built dashboard. A path that is no file of it is a page of the app, so it answers `index.html`; missing API routes and build assets stay 404."""
+
+  async def get_response(self, path: str, scope: Scope) -> Response:
+    try:
+      return await super().get_response(path, scope)
+    except StarletteHTTPException as e:
+      if e.status_code != 404 or path.split(os.sep)[0] in ('api', '_app'):
+        raise
+      return await super().get_response('index.html', scope)
 
 
 def manager_api(
@@ -390,5 +406,5 @@ def manager_api(
     Route('/mcp', McpEndpoint(app), methods=['GET', 'POST', 'DELETE'])
   )
   if UI_DIR.exists():
-    app.mount('/', StaticFiles(directory=UI_DIR, html=True), name='ui')
+    app.mount('/', UiFiles(directory=UI_DIR, html=True), name='ui')
   return app

@@ -9,7 +9,7 @@ Write a trading strategy as a small Python class, rehearse it on a simulator, th
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tribulnation/engine/main/docs/media/readme/dashboard-dark.png">
-  <img alt="The engine's dashboard on the simulator: four live tasks, with the built-in DCA strategy selected, showing its params, its next_buy and bought States, and a log of its buys" src="https://raw.githubusercontent.com/tribulnation/engine/main/docs/media/readme/dashboard-light.png">
+  <img alt="The engine's dashboard on the simulator: the page of the running task quote/btc, with its Restart and Stop buttons, its Logs, Params and State tabs, and a log of the bids it places" src="https://raw.githubusercontent.com/tribulnation/engine/main/docs/media/readme/dashboard-light.png">
 </picture>
 
 ## Why use it
@@ -17,7 +17,7 @@ Write a trading strategy as a small Python class, rehearse it on a simulator, th
 - **🧩 Strategies are small classes.** Params are a Pydantic model, State shows live on the dashboard, and the engine schedules your loops and handlers. The built-in DCA strategy is under 90 lines.
 - **🧪 Rehearse before you risk money.** `tn engine sim` runs the same code against a simulated venue, with scheduled faults: rejected orders, outages, price jumps.
 - **🔁 Supervised, not babysat.** Restart policies, clean shutdown hooks, and dependencies between tasks: the engine starts what a task needs and stops it when nothing does.
-- **📊 A live dashboard.** Each task's State, logs, attempts and metrics, plus a form to start tasks with a market picker.
+- **📊 A live dashboard.** Each task's State, metrics and log, split by run, plus a form to start and edit tasks that lists the markets to pick from.
 - **🌐 20 venues through the Tribulnation SDK.** Moving a strategy to another exchange means changing its market ID.
 - **📦 Built-in strategies.** `pip install 'tribulnation-engine[strategies]'` adds DCA and a spread watcher, each short enough to read in one go.
 

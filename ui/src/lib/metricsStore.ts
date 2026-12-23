@@ -1,12 +1,15 @@
-// The Metrics page's state and feed: the summary from `GET /api/metrics`, kept current by
-// `/api/metrics/ws` while the page is open. While it is closed, only the nav badge's counts
-// (`GET /api/metrics/badge`) are polled, every 30 s.
+// The metrics every page reads: the summary from `GET /api/metrics`, kept current by `/api/metrics/ws` while the
+// Metrics page is open. While it is closed the summary is read again every 30 s, which is enough for what the other
+// pages say from it (a task that logs errors, a figure out of its band).
 
 import { derived, get, writable } from 'svelte/store'
-import { fetchHistory, fetchMetrics, fetchMetricsBadge, metricsWsUrl } from './metrics'
-import type { MetricHistory, MetricsBadge, MetricsMessage, MetricsSummary, SeriesKey, SeriesSummary, WindowRow } from './metrics'
-import { NO_FILTERS, declLookup, headline, pointValue } from './metricsData'
-import type { Filters, Range } from './metricsData'
+import { fetchHistory, fetchMetrics, metricsWsUrl } from './metrics'
+import type { MetricHistory, MetricsMessage, MetricsSummary, SeriesKey, SeriesSummary, WindowRow } from './metrics'
+import { declLookup, headline, pointValue } from './metricsData'
+import type { Range } from './metricsData'
+import { tasks } from './live'
+import { NOTHING_HELD, holdBands, telling } from './metricsTables'
+import type { Held } from './metricsTables'
 
 export const metricsSummary = writable<MetricsSummary | null>(null)
 /** Why the summary could not be loaded (e.g. a manager without metrics) */
@@ -14,25 +17,22 @@ export const metricsError = writable<string | null>(null)
 /** The last live frame, for open charts to append */
 export const liveWindows = writable<{ now: number, rows: WindowRow[] } | null>(null)
 export const metricsRange = writable<Range>('live')
-export const metricsFilters = writable<Filters>({ ...NO_FILTERS })
-/** The open drawer: a metric and the series it shows (small multiples), one selected */
-export const openMetric = writable<{ metric: string, series: SeriesSummary[], index: number } | null>(null)
+let held: Held = NOTHING_HELD
+/** What is out of band, of running tasks and the engine, or was within the last minute: its row keeps its place (`holdBands`) */
+export const metricsHeld = derived([metricsSummary, tasks], ([sum, ts]) => {
+  const running = new Set(ts.filter(t => t.status === 'running').map(t => t.key))
+  if (sum) held = holdBands(held, telling(sum.series, running), Date.now() / 1000)
+  return held
+})
+/** The tables shown whole ("Show all 240 tasks"), by their label: kept while the app is open, so Back finds them as left */
+export const unfolded = writable<string[]>([])
 
-/** The polled badge counts while the page is closed; null while the summary is live. */
-export const metricsBadge = writable<MetricsBadge | null>(null)
-
-const countBad = (s: MetricsSummary | null) => s?.series.filter(x => x.band === 'bad').length ?? 0
-
-/** Series in the bad band, for the nav badge: from the polled counts, else the summary. */
-export const metricsBad = derived([metricsSummary, metricsBadge], ([s, b]) => b ? b.bad : countBad(s))
-
-/** Where summary, badge and history come from: the manager, or the `?mock=1` fixture (no badge: counted from its summary). */
+/** Where summary and history come from: the manager, or the `?mock=1` fixture. */
 export type MetricsSource = {
   summary(): Promise<MetricsSummary>
-  badge?(): Promise<MetricsBadge>
   history(s: SeriesKey, from: number, to: number): Promise<MetricHistory>
 }
-let source: MetricsSource = { summary: fetchMetrics, badge: fetchMetricsBadge, history: fetchHistory }
+let source: MetricsSource = { summary: fetchMetrics, history: fetchHistory }
 
 export function setMetricsSource(s: MetricsSource) {
   source = s
@@ -48,19 +48,6 @@ export async function loadSummary(): Promise<void> {
     metricsError.set(null)
   } catch (e) {
     metricsError.set(e instanceof Error ? e.message : String(e))
-  }
-}
-
-export async function loadBadge(): Promise<void> {
-  try {
-    if (source.badge) {
-      metricsBadge.set(await source.badge())
-    } else {
-      const s = await source.summary()
-      metricsBadge.set({ state: s.state, series: s.series.length, bad: countBad(s), warn: 0, stale: 0 })
-    }
-  } catch {
-    // The badge keeps its last count; the page reports errors when opened.
   }
 }
 
@@ -100,13 +87,13 @@ export function applyWindows(now: number, rows: WindowRow[], step = 10): boolean
 
 /**
  * Keep the summary current until `destroy()`. With `live`, the websocket feeds it (with a
- * refetch when an unknown series shows up); otherwise only the badge counts are polled, every 30 s.
+ * refetch when an unknown series shows up); otherwise it is read again every 30 s.
  */
-export function createMetricsFeed() {
+export function createMetricsFeed(startLive = false) {
   let ws: WebSocket | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let poll: ReturnType<typeof setInterval> | null = null
-  let live = false
+  let live: boolean | null = null
   let destroyed = false
   let attempt = 0
   let refetchAt = 0
@@ -148,17 +135,12 @@ export function createMetricsFeed() {
     live = on
     if (poll) { clearInterval(poll); poll = null }
     close()
-    if (on) {
-      metricsBadge.set(null)
-      loadSummary()
-      connect()
-    } else {
-      loadBadge()
-      poll = setInterval(loadBadge, 30000)
-    }
+    void loadSummary()
+    if (on) connect()
+    else poll = setInterval(loadSummary, 30000)
   }
 
-  setLive(false)
+  setLive(startLive)
 
   return {
     setLive,

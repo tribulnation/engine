@@ -45,7 +45,7 @@ restart = RestartPolicy(on='error', delay=5, backoff=2, max_delay=120,
 | `max_delay` | `None` | Cap on the backed-off delay |
 | `reset_after` | `60` | Seconds an attempt must run for the backoff count to start over |
 | `jitter` | `0` | Fraction the delay is spread by at random, each way (`0.5`: 50-150%), so tasks that fail together restart apart |
-| `max_attempts` | `None` | Total policy-driven attempts per task record, the first included; recoveries after a lost requirement don't count (the attempt number in the dashboard does) |
+| `max_attempts` | `None` | Total policy-driven attempts per task record, the first included; recoveries after a lost requirement don't count, though the task's attempt number includes them |
 | `limit` | `None` | `RestartLimit(max_restarts, within)`: at most that many restarts in any rolling `within` seconds |
 
 Before the n-th consecutive restart the supervisor waits `min(delay * backoff ** (n - 1), max_delay)`, so a task that crashes once a day always waits the first delay while a crash loop backs off. With `jitter`, each wait is then multiplied by a random factor between `1 - jitter` and `1 + jitter`: tasks that fail at the same moment, such as every hedger on a venue socket that dropped, come back spread out instead of all at once. A task past either budget ends as `error` at once. Only a new task record (an explicit start, a restart or an auto-start) resets the budgets and the backoff. An `__init__` that raises ends the task as `error` with no restart, whatever the policy.

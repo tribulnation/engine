@@ -2,7 +2,6 @@
 <script lang="ts">
   import { fmtValue, resolvedBands, thresholds } from '$lib/metricsData'
   import type { DiagramInput } from '$lib/metricsData'
-  import { glide } from './motion'
 
   export let input: DiagramInput
 
@@ -15,9 +14,7 @@
   $: zones = !b ? [] : b.worse === 'higher'
     ? [{ c: 'ok', a: 0, z: b.warn }, { c: 'warn', a: b.warn, z: b.bad }, { c: 'bad', a: b.bad, z: max }]
     : [{ c: 'bad', a: 0, z: b.bad }, { c: 'warn', a: b.bad, z: b.warn }, { c: 'ok', a: b.warn, z: max }]
-  const pos = glide(0)
-  $: pos.set(v)
-  $: xn = x($pos)
+  $: xn = x(v)
 </script>
 
 <svg viewBox="0 0 {W} 120" role="img" aria-label="Level {fmtValue(v, decl.unit)}">
@@ -29,8 +26,8 @@
       {#if t !== undefined}<text class="tick" x={x(t)} y={Y + H + 16} text-anchor="middle">{fmtValue(t, decl.unit)}</text>{/if}
     {/each}
   {:else}
-    <rect class="track" x={L} y={Y} width={R - L} height={H} rx="3" />
-    <rect class="fill b-none" x={L} y={Y} width={Math.max(0, xn - L)} height={H} rx="3" />
+    <rect class="track" x={L} y={Y} width={R - L} height={H} rx="1" />
+    <rect class="fill b-none" x={L} y={Y} width={Math.max(0, xn - L)} height={H} rx="1" />
   {/if}
   <text class="tick" x={L} y={Y + H + 16}>0</text>
   <path class="needle" d="M{xn} {Y + H + 2}L{xn - 6} {Y - 10}h12z" />

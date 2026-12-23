@@ -216,19 +216,6 @@ export function fetchMetrics(): Promise<MetricsSummary> {
   return getJson('/metrics')
 }
 
-/** Series counts by band and staleness: what the nav badge needs, without the series themselves. */
-export type MetricsBadge = {
-  state?: 'ok' | 'disabled' | 'unavailable' | 'failed'
-  series: number
-  bad: number
-  warn: number
-  stale: number
-}
-
-export function fetchMetricsBadge(): Promise<MetricsBadge> {
-  return getJson('/metrics/badge')
-}
-
 /** One series' history from a history answer: the first matching series, buckets with their bounds. */
 export function historyOf(w: MetricHistoryWire, id?: number): MetricHistory {
   const s = (id === undefined ? undefined : w.series.find(x => x.id === id)) ?? w.series[0]

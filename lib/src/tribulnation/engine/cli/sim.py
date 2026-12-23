@@ -120,7 +120,7 @@ async def run_session(
       f'markets={markets}',
       flush=True,
     )
-    print(f'sim panel: http://{bind_host}:{bind_port}/ (Sim tab)', flush=True)
+    print(f'sim panel: http://{bind_host}:{bind_port}/sim', flush=True)
     # A signal is how `serve` stops gracefully; the tasks then stop with `shutdown()`.
     loop = asyncio.get_running_loop()
     timer = (

@@ -1,4 +1,4 @@
-// The Sim panel (shown only on a manager over the simulated venue, `tn engine sim`): wire
+// The Sim page (shown only on a manager over the simulated venue, `tn engine sim`): wire
 // shapes of `sim/wire.py`, the sim stores, fault presets and formatting helpers.
 
 import { derived, get, writable } from 'svelte/store'
@@ -382,8 +382,10 @@ export const simSkipped = writable<number>(0)
 /** Each market's crowd settings as first seen, for the Markets tab's Reset. */
 export const simBookDefaults = writable<Record<string, BookConfigData>>({})
 
-export type SimTab = 'markets' | 'faults' | 'truth' | 'checks'
-export const simTab = writable<SimTab>('markets')
+/** Put what a control's answer says into the state at once, ahead of the feed's next message. */
+export function patchSim(change: (s: SimStateData) => SimStateData) {
+  simState.update(s => s && change(s))
+}
 
 export const SIM_EVENT_LIMIT = 2000
 
@@ -462,21 +464,35 @@ export type FaultPreset = {
   /** `account`: one per account (`market: null`); `market`: one per market */
   scope: 'account' | 'market'
   fault: FaultReq
-  /** One line from `sim.faults`' docs */
+  /** What it does to the venue, in a sentence */
   hint: string
 }
 
 export const FAULT_PRESETS: FaultPreset[] = [
-  { name: 'outage', scope: 'account', fault: { kind: 'outage' }, hint: 'outage: every call to the account fails with a network error and its streams cut out' },
-  { name: 'latency', scope: 'account', fault: { kind: 'latency', seconds: 1, jitter: 0.2 }, hint: 'latency: every call takes 1 s ± 0.2 s longer, held back before it applies' },
-  { name: 'reject', scope: 'market', fault: { kind: 'reject', probability: 0.5 }, hint: 'reject: half the placements are refused by the venue' },
-  { name: 'ambiguous', scope: 'market', fault: { kind: 'ambiguous', applied: 'random', probability: 0.2 }, hint: 'ambiguous: the call raises a timeout and may or may not have applied (1 call in 5)' },
-  { name: 'partial', scope: 'market', fault: { kind: 'partial', fraction: '0.5' }, hint: 'partial: immediate orders fill only half of what the book would give' },
-  { name: 'depth stall', scope: 'market', fault: { kind: 'stall', stream: 'depth', seconds: 3 }, hint: 'stall: the depth stream holds its books back 3 s at a time, back to back while on' },
-  { name: 'trades lag', scope: 'market', fault: { kind: 'trades_lag', seconds: 1 }, hint: 'trades_lag: fills reach the trades stream 1 s late' },
-  { name: 'trades drop', scope: 'market', fault: { kind: 'drop', stream: 'trades' }, hint: 'drop: the trades stream is cut; subscribers get a network error' },
-  { name: 'read lag', scope: 'market', fault: { kind: 'read_lag', seconds: 1.5 }, hint: 'read_lag: positions, open orders and collateral answer as of 1.5 s ago' },
+  { name: 'outage', scope: 'account', fault: { kind: 'outage' }, hint: 'Every call to the account fails with a network error, and its streams cut out.' },
+  { name: 'latency', scope: 'account', fault: { kind: 'latency', seconds: 1, jitter: 0.2 }, hint: 'Every call to the account takes 1 s longer, give or take 0.2 s, before it applies.' },
+  { name: 'reject', scope: 'market', fault: { kind: 'reject', probability: 0.5 }, hint: 'The venue refuses half the orders placed.' },
+  { name: 'ambiguous', scope: 'market', fault: { kind: 'ambiguous', applied: 'random', probability: 0.2 }, hint: 'One call in five times out, and may or may not have applied.' },
+  { name: 'partial', scope: 'market', fault: { kind: 'partial', fraction: '0.5' }, hint: 'An immediate order fills only half of what the book would give.' },
+  { name: 'depth stall', scope: 'market', fault: { kind: 'stall', stream: 'depth', seconds: 3 }, hint: 'The depth stream holds its books back 3 s at a time, again and again.' },
+  { name: 'trades lag', scope: 'market', fault: { kind: 'trades_lag', seconds: 1 }, hint: 'Fills reach the trades stream 1 s late.' },
+  { name: 'trades drop', scope: 'market', fault: { kind: 'drop', stream: 'trades' }, hint: 'The trades stream is cut: whoever listens gets a network error.' },
+  { name: 'read lag', scope: 'market', fault: { kind: 'read_lag', seconds: 1.5 }, hint: 'Positions, open orders and collateral answer as they were 1.5 s ago.' },
 ]
+
+/** What each kind of fault does, from `sim.faults`. */
+export const FAULT_KINDS: Record<FaultKind, string> = {
+  latency: 'Calls take longer: held back before they apply, or before they answer.',
+  ambiguous: 'The call times out, and may or may not have applied.',
+  reject: 'The venue refuses orders placed.',
+  rate_limit: 'The call is rate limited; nothing applies.',
+  partial: 'An immediate order fills only a fraction of what the book would give.',
+  stall: 'The stream holds its messages back for a while.',
+  drop: 'The stream is cut: whoever listens gets a network error.',
+  trades_lag: 'Fills reach the trades stream late.',
+  read_lag: 'Reads answer as they were some seconds ago.',
+  outage: 'Every call fails with a network error, and the streams cut out.',
+}
 
 /** The label that marks a preset's rule on an account or market. */
 export function presetLabel(p: FaultPreset, target: string): string {
@@ -495,26 +511,23 @@ export const FAULT_DEFAULTS: Omit<FaultSpec, 'kind'> = {
   seconds: 0, jitter: 0, phase: 'request', applied: 'random', applied_after: 0, fraction: '0.5',
 }
 
-/** What a rule does, beyond its kind and scope: only the fields that differ from the defaults. */
+/** What a fault does beyond its kind and where it applies, in words: only the settings that differ from the defaults. */
 export function faultParams(f: FaultSpec): string {
   const parts: string[] = []
   const d = FAULT_DEFAULTS
-  if (f.probability !== d.probability) parts.push(`p ${f.probability}`)
-  if (f.seconds !== d.seconds) parts.push(`${f.seconds} s`)
-  if (f.jitter !== d.jitter) parts.push(`± ${f.jitter} s`)
-  if (f.kind === 'latency' && f.phase !== d.phase) parts.push(f.phase)
-  if (f.kind === 'ambiguous') parts.push(`applied ${f.applied}${f.applied_after ? ` after ${f.applied_after} s` : ''}`)
-  if (f.kind === 'partial') parts.push(`fraction ${f.fraction}`)
-  if (f.count !== null) parts.push(`count ${f.count}`)
-  if (f.start) parts.push(`from +${f.start} s`)
-  if (f.duration !== null) parts.push(`for ${f.duration} s`)
+  if (f.probability !== d.probability) parts.push(`${Math.round(f.probability * 1000) / 10} % of calls`)
+  if (f.seconds !== d.seconds) parts.push(`${f.seconds} s${f.jitter !== d.jitter ? ` ± ${f.jitter} s` : ''}`)
+  if (f.kind === 'latency' && f.phase !== d.phase) parts.push('before it answers')
+  if (f.kind === 'ambiguous') parts.push(APPLIED[f.applied] + (f.applied_after ? ` after ${f.applied_after} s` : ''))
+  if (f.kind === 'partial') parts.push(`fills ${Math.round(Number(f.fraction) * 1000) / 10} %`)
+  if (f.count !== null) parts.push(`at most ${f.count} ${f.count === 1 ? 'time' : 'times'}`)
+  if (f.start) parts.push(`starts ${f.start} s after it is set`)
+  if (f.duration !== null) parts.push(`lasts ${f.duration} s`)
   return parts.join(' · ')
 }
 
-/** Where a rule applies: `sim_a:perp:BTC · place_orders · depth`, or `everywhere`. */
-export function faultScope(f: FaultSpec): string {
-  const where = f.market ?? f.account
-  return [where, f.method, f.stream].filter(Boolean).join(' · ') || 'everywhere'
+const APPLIED: Record<FaultSpec['applied'], string> = {
+  random: 'applies or not at random', yes: 'the call applies', no: 'the call does not apply', cancel: 'only the cancel applies',
 }
 
 // ── formatting ───────────────────────────────────────────────────────────────
@@ -541,51 +554,13 @@ export function dec(x: Dec | null | undefined): string {
   return /\./.test(x) ? x.replace(/\.?0+$/, '') : x
 }
 
-/** A price at its market's tick precision: `60586` → `60586.0` for a 0.1 tick. */
-export function fmtPrice(p: Dec, tick: Dec): string {
+/**
+ * A price at its market's tick precision, with thousands grouped: `60586` → `60,586.0` for a 0.1 tick. A price below 1
+ * keeps four significant digits where its tick would round them away: `0.1214` stays `0.1214` on a 0.1 tick.
+ */
+export function readPrice(p: Dec, tick: Dec): string {
   const places = dec(tick).split('.')[1]?.length ?? 0
-  return Number(p).toFixed(places)
-}
-
-/** One line per event, without its time: `sim_a:perp:BTC fill buy 0.1 @ 60012.3 maker → +0.1`. */
-export function fmtEvent(e: EventData): string {
-  switch (e.type) {
-    case 'placed':
-      return `${e.market} placed ${sideWord(e.side)} ${dec(e.qty)} @ ${dec(e.price)} ${e.order_type.toLowerCase()}${e.ioc ? ' ioc' : ''} #${e.order_id}`
-    case 'cancelled':
-      return `${e.market} cancelled #${e.order_id} (${dec(e.remaining)} left)`
-    case 'rejected':
-      return `${e.market} rejected${e.client_id ? ` ${e.client_id}` : ''}: ${e.reason}`
-    case 'fill':
-      return `${e.market} fill ${sideWord(e.side)} ${dec(e.qty)} @ ${dec(e.price)} ${e.maker ? 'maker' : 'taker'}${e.counterparty ? ` vs ${e.counterparty}` : ''} → ${dec(e.position)}`
-    case 'self_trade':
-      return `${e.market} SELF-TRADE ${dec(e.qty)} @ ${dec(e.price)}: #${e.taker_order} hit own #${e.maker_order}`
-    case 'rule_violation':
-      return `${e.market} rule violation${e.client_id ? ` ${e.client_id}` : ''}: ${e.rule}`
-    case 'fault':
-      return `fault ${e.kind} on ${e.market ?? e.account} ${e.method}`
-    case 'kill':
-      return `${e.actor} killed ${e.task}${e.restart ? ', restarting' : ', stays down'}`
-    case 'control':
-      if (e.action === 'apply') return `${e.actor} applied new code: ${e.detail.replace(/^apply: /, '')}`
-      return `${e.actor} ${e.action.replace('_', ' ')}${e.target ? ` ${e.target}` : ''}: ${e.detail}`
-  }
-}
-
-/** The market an event concerns, if any. */
-export function eventMarket(e: EventData): string | null {
-  return 'market' in e ? e.market : null
-}
-
-/** Colour class of an event type (a `.chip` modifier). */
-export function eventColor(e: EventData): string {
-  switch (e.type) {
-    case 'fill': return e.maker ? 'c-green' : 'c-cyan'
-    case 'placed': case 'cancelled': return ''
-    case 'rejected': return 'c-orange'
-    case 'self_trade': case 'rule_violation': return 'c-red'
-    case 'fault': return 'c-yellow'
-    case 'kill': return 'c-purple'
-    case 'control': return 'c-blue'
-  }
+  const n = Math.abs(Number(p))
+  const small = n > 0 && n < 1 ? Math.min(12, Math.ceil(-Math.log10(n)) + 3) : 0
+  return Number(p).toLocaleString('en', { minimumFractionDigits: places, maximumFractionDigits: Math.max(places, small) })
 }

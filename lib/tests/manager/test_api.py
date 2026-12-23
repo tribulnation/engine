@@ -236,6 +236,31 @@ async def test_stop_unknown_process_is_404_unless_purging(api: Fixture):
 
 
 @pytest.mark.asyncio
+async def test_dashboard_page_urls_answer_the_app(tmp_path, monkeypatch):
+  """A dashboard page URL answers `index.html`, so a deep link survives a reload; a missing asset or API route is still 404."""
+  ui = tmp_path / 'ui'
+  (ui / '_app').mkdir(parents=True)
+  (ui / 'index.html').write_text('the app')
+  (ui / '_app' / 'app.js').write_text('code')
+  monkeypatch.setattr('tribulnation.engine.manager.api.UI_DIR', ui)
+  runtime = Runtime(cast(Any, None))
+  async with Manager(runtime, Store(tmp_path / 'engine.db')) as manager:
+    transport = ASGITransport(app=manager_api(manager))
+    async with AsyncClient(transport=transport, base_url='http://test') as client:
+      for page in (
+        '/',
+        '/tasks',
+        '/tasks/apiprocess/a.b%3Fc%20d',
+        '/stacks/x?tab=history',
+      ):
+        assert (await client.get(page)).text == 'the app', page
+      assert (await client.get('/_app/app.js')).text == 'code'
+      assert (await client.get('/_app/gone.js')).status_code == 404
+      assert (await client.get('/api/nope')).status_code == 404
+      assert (await client.post('/tasks')).status_code == 405
+
+
+@pytest.mark.asyncio
 async def test_processes_describe_members_and_restart_limit(api: Fixture):
   _, client = api
   processes = {p['name']: p for p in (await client.get('/api/processes')).json()}

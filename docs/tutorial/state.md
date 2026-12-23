@@ -60,17 +60,17 @@ Stop the simulator with Ctrl-C and start it again:
 tn engine sim
 ```
 
-The terminal is quieter, because the log line is gone. The task now has a State panel, with the value and how long ago it changed:
+The terminal is quieter, because the log line is gone. Open `mid/btc` and click its new **State** tab. The value changes as the task sets it:
 
-![The task mid/btc with its State panel outlined in red: mid, its value, and "0s ago".](../media/tutorial/state.png)
+![The page of the task mid/btc on its State tab. Its one State is outlined in red: mid, its value, and when it was set, just now.](../media/tutorial/state.png)
 
 ## Move the market
 
-Open the **Sim** tab. It controls the simulated venue.
+Click **SIM** at the top right. It opens the Simulator page, which controls the simulated venue. Its **Markets** tab has the prices:
 
-![The Sim tab: the BTC market with its price, its order book, and the buttons from -1% to +1% outlined in red.](../media/tutorial/sim-tab.png)
+![The Markets tab of the Simulator page: BTC with its price and the buttons from -1% to +1% outlined in red, above its market, sim:perp:BTC, with its mid, spread and position.](../media/tutorial/sim-tab.png)
 
-Click **+1%**, one of the marked buttons, and go back to **Tasks**: `mid` has followed.
+Click **+1%**, one of the marked buttons, and go back to the task's **State**: `mid` has followed.
 
 ## Recap
 
