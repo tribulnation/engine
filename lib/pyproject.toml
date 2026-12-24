@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tribulnation-engine"
-version = "0.16.1"
+version = "0.17.0"
 authors = [
   {name="Marcel Claramunt", email="marcel@tribulnation.com"}
 ]
@@ -56,5 +56,5 @@ uvloop = [
 ]
 # The built-in strategies (`strategies/`); that package pins this one back, so widen both ranges together.
 strategies = [
-  "tribulnation-strategies>=0.4,<0.5",
+  "tribulnation-strategies>=0.5,<0.6",
 ]
