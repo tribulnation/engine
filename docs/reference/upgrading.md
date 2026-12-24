@@ -19,7 +19,7 @@ The built-in strategies move with 0.17.0: tribulnation-strategies 0.5.0 requires
 
 New:
 
-1. **Units of params:** `Annotated[Decimal, Unit('bps')]` names a params field's unit in its JSON schema. Values are stored and sent as before ([Processes](../concepts/processes.md#details)). The dashboard does not show units yet.
+1. **Units of params:** `Annotated[Decimal, Unit('bps')]` names a params field's unit in its JSON schema. Values are stored and sent as before ([Processes](../concepts/processes.md#details)). The dashboard does not show units yet. The built-in strategies' params name theirs from tribulnation-strategies 0.5.0.
 2. **One audit list:** `GET /api/audit` answers every stack's and every task's audit entries together, newest first, with the `read` scope; it is also the MCP tool `list_audit` ([HTTP API](http-api.md)).
 
 Changed:

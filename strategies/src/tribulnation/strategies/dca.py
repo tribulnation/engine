@@ -5,7 +5,16 @@ from decimal import Decimal
 import asyncio
 import time
 
-from tribulnation.engine import BaseParams, MarketId, Process, RestartPolicy, State
+from typing_extensions import Annotated
+
+from tribulnation.engine import (
+  BaseParams,
+  MarketId,
+  Process,
+  RestartPolicy,
+  State,
+  Unit,
+)
 from tribulnation.sdk.market import Order
 
 
@@ -13,13 +22,13 @@ class DcaParams(BaseParams):
   """What to buy, how much, how often, and up to what price."""
 
   market: MarketId
-  order_notional: Decimal
+  order_notional: Annotated[Decimal, Unit(quote='market')]
   """Notional of each buy, in `market`'s quote currency."""
-  total_notional: Decimal
+  total_notional: Annotated[Decimal, Unit(quote='market')]
   """Notional to buy in all, in `market`'s quote currency."""
   interval: timedelta
   """Time between buys, on its multiples since 1970-01-01 UTC (daily: 00:00 UTC)."""
-  max_price: Decimal
+  max_price: Annotated[Decimal, Unit(quote='market')]
   """Never pay more than this."""
 
 

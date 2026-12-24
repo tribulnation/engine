@@ -2,7 +2,9 @@
 
 from decimal import Decimal
 
-from tribulnation.engine import Process, RestartPolicy, State
+from typing_extensions import Annotated
+
+from tribulnation.engine import Process, RestartPolicy, State, Unit
 from tribulnation.sdk import OrderRejected
 from tribulnation.sdk.market import Book, OrderState
 
@@ -12,7 +14,7 @@ from tribulnation.strategies.hedge import BPS, Hedged, HedgedParams
 class HedgedMakerParams(HedgedParams):
   """The two markets, the direction, the edge to quote at, and the size and margin limits."""
 
-  requote_bps: Decimal = Decimal(2)
+  requote_bps: Annotated[Decimal, Unit('bps')] = Decimal(2)
   """Move the quote once its price is this far from where it should be, in basis points."""
 
 
