@@ -15,11 +15,12 @@ What changes when you move an engine project or database from an older release.
 
 ## From 0.16.1
 
-tribulnation-strategies 0.5.0 changes how `hedged-taker` and `hedged-maker` hedge (see Changed); their params are unchanged.
+The built-in strategies move with 0.17.0: tribulnation-strategies 0.5.0 requires engine 0.17, and the engine's `strategies` extra requires strategies 0.5, which changes how `hedged-taker` and `hedged-maker` hedge (see Changed); their params are unchanged. On its first start the engine adds two indexes to `engine.db`; rolling back is safe, since an older engine ignores them.
 
 New:
 
-1. **Units of params:** `Annotated[Decimal, Unit('bps')]` names a params field's unit in its JSON schema. Values are stored and sent as before ([Processes](../concepts/processes.md#details)).
+1. **Units of params:** `Annotated[Decimal, Unit('bps')]` names a params field's unit in its JSON schema. Values are stored and sent as before ([Processes](../concepts/processes.md#details)). The dashboard does not show units yet.
+2. **One audit list:** `GET /api/audit` answers every stack's and every task's audit entries together, newest first, with the `read` scope; it is also the MCP tool `list_audit` ([HTTP API](http-api.md)).
 
 Changed:
 
