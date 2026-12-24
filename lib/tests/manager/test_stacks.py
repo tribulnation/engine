@@ -603,6 +603,28 @@ async def test_restart_with_other_params_detaches_but_a_bounce_does_not(api: Fix
   assert manager.stacks.states['btc'].status == 'detached'
 
 
+@pytest.mark.asyncio
+async def test_a_small_audit_limit_keeps_the_newest_across_stacks(api: Fixture):
+  """A detach carries its action's time but is stored later, after another stack's apply."""
+  manager, client = api
+  await apply(client, 'btc', STACK)
+  await client.post(
+    '/api/task/st-hedger/btc/restart', json={'params': {'market': 'btc', 'size': 9}}
+  )
+  await apply(client, 'eth', {'tasks': [{'process': 'st-feed', 'id': 'eth'}]})
+  await until(lambda: manager.stacks.states['btc'].status == 'detached')
+
+  audit = (await client.get('/api/audit')).json()
+  assert [(e.get('stack'), e['action']) for e in audit] == [
+    ('eth', 'apply'),
+    ('btc', 'detach'),
+    (None, 'restart'),
+    ('btc', 'apply'),
+  ]
+  for limit in range(1, 4):
+    assert (await client.get(f'/api/audit?limit={limit}')).json() == audit[:limit]
+
+
 # Adoption and delete
 
 

@@ -254,8 +254,11 @@ class Stacks:
     )
     return replace(state, live=live)
 
-  async def audit(self, name: str, /, *, limit: int = 50) -> list[AuditEntry]:
-    """A stack's newest audit entries, newest first, queued ones stored first; also deleted stacks'."""
+  async def audit(
+    self, name: str | None = None, /, *, limit: int = 50
+  ) -> list[AuditEntry]:
+    """The newest audit entries of the stack `name`, or of every stack, newest first,
+    queued ones stored first; also deleted stacks'."""
     await self.reconciler.flush()
     return await self.db.audit(name, limit=limit)
 

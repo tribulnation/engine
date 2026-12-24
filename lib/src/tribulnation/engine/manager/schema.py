@@ -91,6 +91,9 @@ CREATE TABLE IF NOT EXISTS stack_audit (
 CREATE INDEX IF NOT EXISTS idx_stack_audit_stack
     ON stack_audit (stack, id);
 
+CREATE INDEX IF NOT EXISTS idx_stack_audit_ts
+    ON stack_audit (ts, id);
+
 CREATE TABLE IF NOT EXISTS task_audit (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     process TEXT NOT NULL,
@@ -103,6 +106,9 @@ CREATE TABLE IF NOT EXISTS task_audit (
 
 CREATE INDEX IF NOT EXISTS idx_task_audit_task
     ON task_audit (process, task_id, id);
+
+CREATE INDEX IF NOT EXISTS idx_task_audit_ts
+    ON task_audit (ts, id);
 
 CREATE TABLE IF NOT EXISTS task_state (
     process    TEXT NOT NULL,
