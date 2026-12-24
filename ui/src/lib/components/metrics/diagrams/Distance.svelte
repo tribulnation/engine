@@ -2,7 +2,6 @@
 <script lang="ts">
   import { fmtValue, resolvedBands } from '$lib/metricsData'
   import type { DiagramInput } from '$lib/metricsData'
-  import { glide } from './motion'
 
   export let input: DiagramInput
 
@@ -14,8 +13,6 @@
   $: hi = Math.max(0, v, b ? Math.max(b.warn, b.bad) : 0) + span * 0.35
   $: x = (t: number) => L + ((t - lo) / (hi - lo)) * (R - L)
   $: zones = b ? zonesOf(b.warn, b.bad, b.worse) : []
-  const pos = glide(0)
-  $: pos.set(v)
 
   function zonesOf(warn: number, bad: number, worse: 'higher' | 'lower'): { cls: string, from: number, to: number }[] {
     return worse === 'lower'
@@ -33,7 +30,7 @@
     ]
   })()
   $: x0 = x(0)
-  $: xa = x($pos)
+  $: xa = x(v)
   $: short = Math.abs(xa - x0) < 16
 </script>
 

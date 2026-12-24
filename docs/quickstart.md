@@ -50,7 +50,7 @@ tn engine task start depth-listener btc -p market=hl::BTC
 tn engine task list      # prints JSON
 ```
 
-The dashboard shows the task, its `connected` State and its log. Stop the task, then stop the engine with Ctrl-C in its terminal (or `tn engine stop` if you started it with `-d`):
+In the dashboard, click the task: its page has its log under **Logs** and its `connected` State under **State**. Stop the task, then stop the engine with Ctrl-C in its terminal (or `tn engine stop` if you started it with `-d`):
 
 ```bash
 tn engine task stop depth-listener btc
@@ -88,13 +88,13 @@ class Spread(Process[SpreadParams]):
 processes = ["processes.depth_listener:DepthListener", "processes.spread:Spread"]
 ```
 
-The process name defaults to the lowercased class name, `spread`. Restart the engine, or load the class into the running manager with `tn engine register processes.spread:Spread`, then start a task, from the terminal or from the dashboard's start form, which is generated from the params model:
+The process name defaults to the lowercased class name, `spread`. Restart the engine, or load the class into the running manager with `tn engine register processes.spread:Spread`, then start a task, from the terminal or with **Start task** in the dashboard, whose form is generated from the params model:
 
 ```bash
 tn engine task start spread btc -p market=hl::BTC
 ```
 
-Its `spread` State appears in the dashboard, and under `states` in `tn engine task get spread btc`.
+Its `spread` State appears on the task's page, and under `states` in `tn engine task get spread btc`.
 
 To start tasks with the engine, list them in `engine.toml`:
 

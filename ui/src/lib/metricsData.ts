@@ -5,6 +5,8 @@ import type {
   BandOn, BandState, Bands, Buckets, DiagramDecl, HistoryPoint, MetricDecl, SeriesSummary, Template, Unit,
   WindowRow,
 } from './metrics'
+import { PAGES, withQuery } from './routes'
+import { displayName } from './utils'
 
 /** A number split for display: the figure and its unit suffix. */
 export type Parts = { n: string, u: string }
@@ -49,6 +51,54 @@ export function fmtValue(v: number | null | undefined, unit: Unit, quote?: strin
   return p.u ? `${p.n} ${p.u}` : p.n
 }
 
+/** What the engine's own metrics are called on the page; their ids stay on hover and in "About". */
+const NAMES: Record<string, string> = {
+  'proc.loop_lag': 'Event loop lag',
+  'proc.cpu': 'CPU',
+  'proc.rss': 'Memory',
+  'proc.gc_pause': 'GC pause',
+  'worker.rpc': 'Worker call',
+  'worker.replica': 'Replica delay',
+  'metrics.dropped': 'Dropped values',
+  'stacks.status': 'Stacks by status',
+  'task.up': 'Running',
+  'task.restarts': 'Restarts',
+  'task.errors': 'Failed attempts',
+  'task.log_warnings': 'Log warnings',
+  'task.log_errors': 'Log errors',
+  'task.loop_time': 'Loop time',
+  'task.handler_time': 'Handler time',
+  'task.inbox_depth': 'Inbox depth',
+  'task.inbox_overflows': 'Inbox overflows',
+  'venue.calls': 'Venue calls',
+  'venue.placed': 'Orders placed',
+  'venue.replaced': 'Orders replaced',
+  'venue.cancelled': 'Orders cancelled',
+  'venue.errors': 'Venue errors',
+  'venue.rate_limited': 'Rate limited',
+  'venue.rejected': 'Orders rejected',
+  'venue.write_rtt': 'Write round trip',
+  'venue.read_rtt': 'Read round trip',
+  'fills': 'Fills',
+  'fill.notional': 'Traded value',
+  'fill.lag': 'Fill lag',
+  'fill.lag_skewed': 'Fills ahead of venue time',
+  'fill_feed.down_s': 'Fill feed down',
+  'collateral.age': 'Collateral age',
+  'collateral.margin_ratio': 'Margin used',
+  'book.age': 'Book age',
+}
+
+/** A metric's name in words: the engine's own by the list above, a strategy's from its declared name (`quote_edge` reads "Quote edge"). */
+export function metricName(d: Pick<MetricDecl, 'id' | 'name'>): string {
+  return NAMES[d.id] ?? displayName(d.name.replace(/\./g, '_'))
+}
+
+/** The page of one metric, on one of its series when `series` is given; `range` and `q` keep the view the link leaves. */
+export function metricHref(metric: string, series?: number | null, keep: { range?: string, q?: string } = {}): string {
+  return withQuery(PAGES.metrics, { metric, series, range: keep.range === 'live' ? null : keep.range, q: keep.q })
+}
+
 export type Period = 's' | 'min' | 'h'
 const PERIOD: Record<Period, number> = { s: 1, min: 60, h: 3600 }
 
@@ -86,6 +136,91 @@ export function fmtStat(v: number | null | undefined, d: Pick<MetricDecl, 'kind'
   if (on === 'rate') return fmtRate(v, d.unit, period, quote)
   if (on === 'mean' && d.unit === 'bool') return fmtParts(v, 'ratio')
   return fmtParts(v, d.unit, quote)
+}
+
+/** One unit and one number of decimals for the values of one metric, so a column of them lines up and compares. */
+export type Scale = {
+  /** The unit they share: `ms`, `/min`, `%`; empty for a plain count */
+  unit: string
+  /** What a stored value is multiplied by to give its figure in `unit` (1 for yes/no) */
+  mul: number
+  /** A value as its figure alone: `40.4`; `–` for none, `<0.1` for one that would round to nothing */
+  n(v: number | null | undefined): string
+}
+
+const UNIT_STEPS: Partial<Record<Unit, [number, string][]>> = {
+  s: [[1, 's'], [1e-3, 'ms'], [1e-6, 'µs']],
+  bytes: [[2 ** 30, 'GB'], [2 ** 20, 'MB'], [2 ** 10, 'kB'], [1, 'B']],
+  quote: [[1e6, 'M'], [1e3, 'k'], [1, '']],
+}
+
+/**
+ * The scale that fits `values` of a metric (headline values, per second for rates): the largest sets the unit and the
+ * decimals. `per` sets a rate's period instead, where a page reads one rate in several places.
+ */
+export function scaleOf(d: Pick<MetricDecl, 'kind' | 'unit' | 'bands'>, values: (number | null | undefined)[], quote?: string | null, per?: Period): Scale {
+  const on = headline(d)
+  if (d.unit === 'bool' && on !== 'mean') return { unit: '', mul: 1, n: v => fmtParts(v, 'bool').n }
+  const nums = values.filter((v): v is number => v !== null && v !== undefined && Number.isFinite(v))
+  let top = Math.max(0, ...nums.map(Math.abs))
+  let mul = 1, unit = ''
+  const period = on === 'rate' ? per ?? periodOf(top) : null
+  if (period) mul = PERIOD[period]
+  if (d.unit === 'ratio' || d.unit === 'bool') { mul *= 100; unit = '%' }
+  if (d.unit === 'bps') unit = 'bps'
+  const steps = UNIT_STEPS[d.unit]
+  if (steps) {
+    const [f, u] = steps.find(([f]) => top * mul >= f) ?? steps[steps.length - 1]
+    mul /= f
+    unit = d.unit === 'quote' ? [u, quote].filter(Boolean).join(' ') : u
+  }
+  if (period) unit += `/${period}`
+  top *= mul
+  const whole = nums.every(v => Math.abs(v * mul - Math.round(v * mul)) < 1e-9)
+  const decimals = whole || top >= 100 ? 0 : top >= 10 ? 1 : 2
+  return {
+    unit,
+    mul,
+    n(v) {
+      if (v === null || v === undefined || !Number.isFinite(v)) return '–'
+      if (v === 0) return '0'
+      const text = (v * mul).toFixed(decimals)
+      return Number(text) === 0 ? `<${(10 ** -decimals).toFixed(decimals)}` : text.replace('-', '−')
+    },
+  }
+}
+
+/**
+ * Axis ticks between `lo` and `hi` (stored values) that are round in the scale's unit: 0, 50, 100 MB, not 47.7 MB.
+ * About `count` of them; each as its stored value and its label without the unit.
+ */
+export function ticksOf(lo: number, hi: number, mul: number, count = 4): { at: number, label: string }[] {
+  const [a, b] = [lo * mul, hi * mul]
+  if (!(b > a)) return []
+  const rough = (b - a) / count
+  const pow = 10 ** Math.floor(Math.log10(rough))
+  const step = [1, 2, 5, 10].map(m => m * pow).find(x => x >= rough) ?? 10 * pow
+  const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9))
+  const out: { at: number, label: string }[] = []
+  for (let i = Math.ceil(a / step - 1e-9); i * step <= b + step * 1e-9; i++) {
+    out.push({ at: (i * step) / mul || 0, label: (i * step).toFixed(decimals).replace('-', '−') })
+  }
+  return out
+}
+
+/** A limit of a band: the state a value is in from there on. */
+export type Limit = { state: 'warn' | 'bad', at: number }
+
+/** The limits a metric is held against, warn before bad; none without bands or while a task has not resolved them. */
+export function limitsOf(b: Bands | null | undefined): Limit[] {
+  if (!b) return []
+  const all: [Limit['state'], number | null][] = [['warn', b.warn], ['bad', b.bad]]
+  return all.flatMap(([state, at]) => (at === null ? [] : [{ state, at }]))
+}
+
+/** How a limit reads before its figure: "warn from", "bad under" where lower is worse, "warn beyond ±" for |value|. */
+export function limitLead(b: Bands, state: Limit['state']): string {
+  return `${state} ${b.abs ? 'beyond ±' : b.worse === 'higher' ? 'from ' : 'under '}`
 }
 
 const P = { n: 1, mean: 2, min: 3, max: 4, last: 5, p50: 6, p90: 7, p99: 8 } as const
@@ -148,11 +283,6 @@ export function diagramOf(d: Pick<MetricDecl, 'kind' | 'bands'> & { explain: { d
   return null
 }
 
-/** The task key (`process/id`) of a series, or null for process scope. */
-export function taskOf(s: Pick<SeriesSummary, 'task'>): string | null {
-  return s.task
-}
-
 /** A stable key per series label set. */
 export function seriesKey(s: Pick<SeriesSummary, 'metric' | 'host' | 'task' | 'account' | 'venue' | 'market' | 'extra'>): string {
   return [s.metric, s.host, s.task ?? '', s.account ?? '', s.venue ?? '', s.market ?? '', s.extra ?? ''].join('|')
@@ -169,44 +299,6 @@ export function declLookup(defs: MetricDecl[]): DeclLookup {
   }
 }
 
-export type Section = 'engine' | 'tasks' | 'venues' | 'strategy'
-
-/** The page section of a definition: std joins venues & accounts, plug-ins go to strategy. */
-export function sectionOf(d: Pick<MetricDecl, 'group'>): Section {
-  return d.group === 'plugin' ? 'strategy' : d.group === 'std' ? 'venues' : d.group
-}
-
-export type Filters = { task: string, account: string, market: string }
-export const NO_FILTERS: Filters = { task: '', account: '', market: '' }
-
-/** Series matching the filters; a filter never hides series that lack its label (process scope). */
-export function filterSeries(series: SeriesSummary[], f: Filters): SeriesSummary[] {
-  return series.filter(s => {
-    if (f.task && s.task && s.task !== f.task) return false
-    if (f.account && s.account && s.account !== f.account) return false
-    if (f.market && s.market && s.market !== f.market) return false
-    return true
-  })
-}
-
-/** Distinct tasks, accounts and markets for the filter menus. */
-export function filterOptions(series: SeriesSummary[]): { task: string[], account: string[], market: string[] } {
-  const t = new Set<string>(), a = new Set<string>(), m = new Set<string>()
-  for (const s of series) {
-    if (s.task) t.add(s.task)
-    if (s.account) a.add(s.account)
-    if (s.market) m.add(s.market)
-  }
-  const sort = (x: Set<string>) => [...x].sort()
-  return { task: sort(t), account: sort(a), market: sort(m) }
-}
-
-/** Band counts and the worst series first (bad, then warn). */
-export function bandSummary(series: SeriesSummary[]): { bad: number, warn: number, worst: SeriesSummary[] } {
-  const rank = (s: SeriesSummary) => (s.band === 'bad' ? 2 : s.band === 'warn' ? 1 : 0)
-  const flagged = series.filter(s => rank(s) > 0).sort((x, y) => rank(y) - rank(x))
-  return { bad: flagged.filter(s => s.band === 'bad').length, warn: flagged.filter(s => s.band === 'warn').length, worst: flagged }
-}
 
 /**
  * Merge live windows into fetched history: a window replaces the point with its timestamp

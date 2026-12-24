@@ -1,10 +1,7 @@
 // Stacks in words: how a stack stands, which ones need a look, and a plan's steps, errors and warnings.
 
-import type {
-  DesiredTask, Drift, LiveTask, Plan, PlanStep, StackSpec, StackState, StackStatus,
-} from './types'
-import { canonical, issuesByPath } from './utils'
-import type { Issues } from './utils'
+import type { ApplyResult, Drift, LiveTask, Plan, PlanStep, StackSpec, StackState, StackStatus, StepAction, StepOutcome } from './types'
+import { canonical } from './utils'
 
 /** A task's key, `process/id`. */
 export function taskKey(t: { process: string, id: string }): string {
@@ -44,88 +41,11 @@ export function alarm(s: Pick<StackState, 'status' | 'reason' | 'drift'>): boole
   return s.status !== 'applied' && s.status !== 'applying' && !quietPause(s)
 }
 
-/** A status in the user's words. */
-export function statusWord(status: StackStatus): string {
-  switch (status) {
-    case 'applied': return 'As declared'
-    case 'applying': return 'Applying'
-    case 'drifted': return 'Drifted'
-    case 'paused': return 'Paused'
-    case 'detached': return 'Detached'
-    case 'failed': return 'Failed'
-    case 'deleting': return 'Removing'
-  }
-}
-
-/** The dot and badge class of a stack: `st-<tone>` in `app.css`. */
-export function statusTone(s: Pick<StackState, 'status' | 'reason' | 'drift'>): string {
-  switch (s.status) {
-    case 'applied': return 'st-running'
-    case 'applying': return 'st-starting'
-    case 'deleting': return 'st-stopping'
-    case 'failed': return 'st-error'
-    case 'drifted': return s.drift.some(d => d.kind === 'failed') ? 'st-error' : 'st-drifted'
-    case 'paused': return quietPause(s) ? 'st-stopped' : 'st-drifted'
-    case 'detached': return 'st-drifted'
-  }
-}
-
-const DRIFT_WORD: Record<Drift['kind'], string> = {
-  missing: 'not running',
-  stopped: 'stopped',
-  failed: 'failed',
-  params: 'other params',
-  running: 'running',
-}
-
-/** What is off with one task, in two or three words. */
-export function driftWord(d: Drift): string {
-  return DRIFT_WORD[d.kind]
-}
-
-/**
- * Why a stack needs a look, in one line: the engine's reason for a takeover or failure, else
- * its first drift; null when it doesn't need one.
- */
-export function why(s: Pick<StackState, 'status' | 'reason' | 'drift'>): string | null {
-  if (!alarm(s) && !quietPause(s)) return null
-  if (quietPause(s)) return s.reason
-  const more = s.drift.length > 1 ? ` (+${s.drift.length - 1} more)` : ''
-  if (s.status === 'paused') return s.drift[0].message + more
-  if (s.reason) return s.reason + (s.status === 'detached' && s.drift.length > 1 ? more : '')
-  return s.drift.length ? s.drift[0].message + more : null
-}
-
-const KEY = /[a-z0-9][\w.-]*\/[\w.:-]+/i
-
-/**
- * A list row's few words: why a stack needs a look (`hedger/eth other params`,
- * `maker/sol stopped by ops`, `Failed: orders/avax`), else its task count.
- */
-export function rowNote(s: StackState): string {
-  const extra = (n: number) => n > 1 ? ` +${n - 1}` : ''
-  switch (s.status) {
-    case 'applying': return 'Applying…'
-    case 'deleting': return 'Removing…'
-    case 'failed': {
-      const key = s.reason?.match(KEY)?.[0]?.replace(/:+$/, '') ?? s.drift[0]?.key
-      return key ? `Failed: ${key}` : 'Failed'
-    }
-    case 'paused': {
-      const d = s.drift[0]
-      return d ? `Paused · ${d.key} ${driftWord(d)}${extra(s.drift.length)}` : `Paused by ${pausedBy(s) ?? '?'}`
-    }
-    case 'detached':
-      return (s.reason ?? 'Taken over by hand') + extra(s.drift.length)
-    case 'drifted': {
-      const d = s.drift[0]
-      return d ? `${d.key} ${driftWord(d)}${extra(s.drift.length)}` : 'Drifted'
-    }
-    case 'applied': {
-      const n = s.spec.tasks.length
-      return `${n} task${n === 1 ? '' : 's'}`
-    }
-  }
+/** What is off with one task, to read after its name: the first line of the engine's message, without the key it starts with. */
+export function driftLine(d: Drift): string {
+  if (d.kind === 'params') return 'runs with other params'
+  const first = d.message.split('\n')[0].trim()
+  return first.startsWith(`${d.key} `) ? first.slice(d.key.length + 1) : first
 }
 
 const ORDER: Record<StackStatus, number> = {
@@ -159,6 +79,12 @@ export function fixAction(s: Pick<StackState, 'status'>): 'resume' | 'reapply' |
     default: return null
   }
 }
+
+/**
+ * What "detached" means for a stack, after its name: "btc-quote will no longer be kept as declared, until you apply it
+ * again". Said wherever a write is about to detach one, instead of the engine's word.
+ */
+export const DETACH_MEANS = 'will no longer be kept as declared, until you apply it again'
 
 /** Statuses in which taking over one of its tasks by hand detaches a stack. */
 export function watched(s: Pick<StackState, 'status'>): boolean {
@@ -229,74 +155,49 @@ export function blocked(plan: Plan): boolean {
   return plan.errors.length > 0
 }
 
-export type StepGroup = {
-  /** `Stop` or `Start, step n` */
-  title: string
-  steps: PlanStep[]
+function stepSig(s: PlanStep): string {
+  return `${s.action} ${s.key} ${canonical(s.diff)}`
 }
 
-/** Steps that change something in the order they run: stops first, then start layer by layer. */
-export function stepGroups(plan: Plan): StepGroup[] {
-  const acts = actions(plan)
-  const groups: StepGroup[] = []
-  const stops = acts.filter(s => s.action === 'stop')
-  if (stops.length) groups.push({ title: 'Stop', steps: stops })
-  const layers = [...new Set(acts.filter(s => s.action !== 'stop').map(s => s.layer))].sort((a, b) => a - b)
-  layers.forEach((layer, i) => {
-    groups.push({
-      title: layers.length > 1 ? `Start, step ${i + 1}` : 'Start',
-      steps: acts.filter(s => s.action !== 'stop' && s.layer === layer),
-    })
-  })
-  return groups
-}
-
-const VERB: Record<PlanStep['action'], [string, string]> = {
-  create: ['starts', 'start'],
-  restart: ['restarts', 'restart'],
-  stop: ['stops', 'stop'],
-  unchanged: ['keeps', 'keep'],
-}
-
-/** What a plan does, in one line: `Restarts 1 task, starts 2`. */
-export function planSummary(plan: Plan): string {
-  const acts = actions(plan)
-  if (!acts.length) {
-    if (plan.errors.length) return 'Nothing can change until the errors are fixed'
-    return plan.pause ? 'Nothing to stop: no task of the stack runs'
-      : plan.delete ? 'No task to stop' : 'Every task already runs as declared'
+/**
+ * What differs between the plan that was reviewed and the one the engine answered with instead: the keys of the
+ * steps that are new or do something else now, and the steps that are gone.
+ */
+export function planChanges(reviewed: Plan, now: Plan): { added: Set<string>, dropped: PlanStep[] } {
+  const before = new Set(actions(reviewed).map(stepSig))
+  const after = new Set(actions(now).map(stepSig))
+  return {
+    added: new Set(actions(now).filter(s => !before.has(stepSig(s))).map(s => s.key)),
+    dropped: actions(reviewed).filter(s => !after.has(stepSig(s))),
   }
-  const counts = new Map<PlanStep['action'], number>()
-  for (const s of acts) counts.set(s.action, (counts.get(s.action) ?? 0) + 1)
-  const order: PlanStep['action'][] = ['stop', 'restart', 'create']
-  const parts = order.filter(a => counts.has(a)).map((a, i) => {
-    const n = counts.get(a) ?? 0
-    return i === 0 ? `${VERB[a][0]} ${n} task${n === 1 ? '' : 's'}` : `${VERB[a][0]} ${n}`
+}
+
+function tasks(n: number): string {
+  return `${n} task${n === 1 ? '' : 's'}`
+}
+
+const DID: Record<StepAction, string> = { stop: 'stopped', restart: 'restarted', create: 'started', unchanged: 'left' }
+
+/**
+ * What an apply did, as a sentence for where the result shows: tasks by name up to two of a kind, else counted.
+ * `Started funding-collector/doge, left 1 as it was.` A step that failed or was skipped is not in it.
+ */
+export function doneSentence(result: Pick<ApplyResult, 'steps'>): string {
+  const done = (a: StepAction) => result.steps.filter(s => s.action === a && s.outcome === 'done')
+  const parts = (['stop', 'restart', 'create'] as const).filter(a => done(a).length > 0).map(a => {
+    const keys = done(a).map(s => s.key)
+    return `${DID[a]} ${keys.length <= 2 ? keys.join(' and ') : tasks(keys.length)}`
   })
+  const stays = done('unchanged').length
+  if (!parts.length) return stays ? 'Nothing had to change.' : 'Done.'
+  if (stays) parts.push(`left ${stays} as ${stays === 1 ? 'it was' : 'they were'}`)
   const text = parts.join(', ')
-  return text.charAt(0).toUpperCase() + text.slice(1)
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`
 }
 
-/** Field errors of an `engine.invalid-params` error, by task key and field. */
-export function paramErrors(plan: Plan | null): Record<string, Record<string, string>> {
-  const out: Record<string, Record<string, string>> = {}
-  for (const f of plan?.errors ?? []) {
-    const key = f.data.key
-    const errors = f.data.errors
-    if (f.id === 'engine.invalid-params' && typeof key === 'string' && Array.isArray(errors)) {
-      for (const e of errors as { loc?: unknown[], msg?: string }[]) {
-        const field = String(e.loc?.[0] ?? '')
-        out[key] = { ...out[key], [field]: e.msg ?? 'invalid' }
-      }
-    }
-  }
-  return out
-}
-
-/** Field issues of an `engine.invalid-stack-params` error, by `loc` path (`hedger.market`). */
-export function kindIssues(plan: Plan | null): Issues {
-  const f = plan?.errors.find(f => f.id === 'engine.invalid-stack-params')
-  return f ? issuesByPath(f.data.errors) : {}
+/** How a step went, once applied. */
+export function outcomes(result: ApplyResult | null): Map<string, StepOutcome> {
+  return new Map((result?.steps ?? []).map(o => [o.key, o]))
 }
 
 // ── editing ──────────────────────────────────────────────────────────────────
@@ -306,24 +207,9 @@ export function same(a: unknown, b: unknown): boolean {
   return canonical(a) === canonical(b)
 }
 
-/** Fields whose edited value differs from the declared one. */
-export function changedFields(declared: Record<string, unknown>, edited: Record<string, unknown>): string[] {
-  const keys = new Set([...Object.keys(declared), ...Object.keys(edited)])
-  return [...keys].filter(k => !same(declared[k], blankToUndefined(edited[k])) && !(declared[k] === undefined && blankToUndefined(edited[k]) === undefined))
-}
-
-function blankToUndefined(v: unknown): unknown {
-  return v === '' || v === null ? undefined : v
-}
-
 /** Params to send: blank inputs left out, so the process's defaults apply. */
 export function sendParams(values: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== '' && v !== undefined))
-}
-
-/** The tasks to declare from the editor's rows, removed ones left out. */
-export function desiredTasks(rows: { process: string, id: string, values: Record<string, unknown>, removed: boolean }[]): DesiredTask[] {
-  return rows.filter(r => !r.removed).map(r => ({ process: r.process, id: r.id, params: sendParams(r.values) }))
 }
 
 /**

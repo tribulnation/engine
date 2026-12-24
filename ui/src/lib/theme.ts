@@ -1,34 +1,47 @@
-// Colour theme: follow the OS, or force light or dark (remembered per browser).
+// Colour mode: dark, unless light or the system's was picked (remembered per browser). `data-mode` on <html> picks
+// the tokens.
 
-import { writable } from 'svelte/store'
+import { derived, writable } from 'svelte/store'
 
-export type Theme = 'system' | 'light' | 'dark'
+export type Mode = 'dark' | 'light'
+export type Theme = 'system' | Mode
 
 const KEY = 'engine-theme'
 
 function read(): Theme {
   try {
     const v = localStorage.getItem(KEY)
-    return v === 'light' || v === 'dark' ? v : 'system'
+    return v === 'light' || v === 'system' ? v : 'dark'
   } catch {
-    return 'system'
+    return 'dark'
   }
 }
 
-export const theme = writable<Theme>(typeof window === 'undefined' ? 'system' : read())
+const query = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null
+
+/** What was picked. */
+export const theme = writable<Theme>(typeof window === 'undefined' ? 'dark' : read())
+/** Whether the system asks for light. */
+const systemLight = writable(query?.matches ?? false)
+query?.addEventListener?.('change', e => systemLight.set(e.matches))
+
+/** The mode on screen. */
+export const mode = derived([theme, systemLight], ([$theme, $light]): Mode => $theme === 'system' ? ($light ? 'light' : 'dark') : $theme)
+
+mode.subscribe(m => {
+  if (typeof document !== 'undefined') document.documentElement.dataset.mode = m
+})
 
 theme.subscribe(t => {
-  if (typeof document === 'undefined') return
-  if (t === 'system') delete document.documentElement.dataset.theme
-  else document.documentElement.dataset.theme = t
   try {
-    if (t === 'system') localStorage.removeItem(KEY)
+    if (t === 'dark') localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, t)
   } catch { /* storage unavailable */ }
 })
 
-const NEXT: Record<Theme, Theme> = { system: 'light', light: 'dark', dark: 'system' }
+const NEXT: Record<Theme, Theme> = { dark: 'light', light: 'system', system: 'dark' }
 
+/** The next choice: dark, light, system. */
 export function cycleTheme() {
   theme.update(t => NEXT[t])
 }

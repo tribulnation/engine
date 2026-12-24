@@ -46,23 +46,9 @@ export function nameField(fields: FormField[]): FormField | null {
   return assets.length === 1 ? assets[0] : null
 }
 
-/** The context key of a form's asset (`formAsset`), a store its market pickers read. */
-export const FORM_ASSET = Symbol('form asset')
-export type FormAsset = Readable<string | null>
-
 /** Items with `first` ones ahead, each part in its own order. */
 function firstOf<T>(items: readonly T[], first: (item: T) => boolean): T[] {
   return [...items.filter(first), ...items.filter(x => !first(x))]
-}
-
-/** Markets of the asset (by their base) first. */
-export function assetMarketsFirst(markets: readonly MarketEntry[], asset: string | null): MarketEntry[] {
-  return asset ? firstOf(markets, m => m.base === asset) : [...markets]
-}
-
-/** Exchanges with a market of the asset first. */
-export function assetExchangesFirst(exchanges: readonly MarketExchange[], asset: string | null): MarketExchange[] {
-  return asset ? firstOf(exchanges, e => e.markets.some(m => m.base === asset)) : [...exchanges]
 }
 
 /** Accounts that trade the asset first. */

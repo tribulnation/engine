@@ -7,7 +7,7 @@
 import type { Process, ProcessDecl, ProcessGraph, SchemaProperty, StateValue, Task, TaskStatus } from './types'
 import graph from './graph.fixture.json'
 import { MARKET_SPEC_FORMAT } from './markets'
-import { feedStatus, graphTab, health, mergeStates, mock, processes, setTasks, view } from './stores'
+import { feedStatus, health, mergeStates, mock, processes, setTasks } from './stores'
 
 /** A registered process as the manager lists it, from its declaration. */
 function processOf(declaration: ProcessDecl): Process {
@@ -122,8 +122,6 @@ export function startMock(): { destroy(): void } {
   setTasks(fixtureTasks, [])
   health.set({ status: 'ok', processes: procs.map(p => p.name), tasks: fixtureTasks.length, sim: true })
   feedStatus.set('connected')
-  view.set('graph')
-  graphTab.set('instances')
   const t0 = Date.now()
   const publish = () => {
     const updated_at = new Date().toISOString()

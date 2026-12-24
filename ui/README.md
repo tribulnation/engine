@@ -1,6 +1,6 @@
 # engine-ui
 
-SvelteKit front-end for the trading engine manager. Replaces the single-page `static/index.html` with a proper component-based build.
+The engine's dashboard: a SvelteKit app, built to static files that the manager serves.
 
 ## Requirements
 
@@ -39,24 +39,65 @@ npm test
 
 Tests are vitest: `src/**/*.test.ts`, with params schemas under `src/lib/fixtures/` (`stack-kinds.json` is a `/api/stack-kinds` answer for a HedgeGroup-like kind). Component tests mount Svelte in jsdom.
 
-## Features
+## What it is
 
-- **Live feed**: the manager's websocket (`/api/ws`), falling back to polling every 2s while it's unreachable
-- **Task list**: Live and History sections, with status (`starting`, `waiting`, `running`, `stopping`, `stopped`, `error`), attempt and stop reason
-- **Task detail**: status, attempt, uptime, stop reason, params, error with traceback, and the requirements a `waiting` task waits for
-- **Logs**: level filter, follow toggle, click a logger to hide it, paging to older rows
-- **Attempts**: every attempt with its duration, error and expandable traceback
-- **Activity**: attributed control actions (who started, stopped or restarted what) from the feed, globally and per task
-- **Control**: start, stop, restart, modify params and restart, clear logs and restart, delete; actions are attributed to `ui`. Start errors list the unmet dependencies and highlight invalid fields
-- **Market picker**: `MarketId` params get a Browse button that builds `account:exchange:market` from the SDK's listings; `AccountId` and `ExchangeId` params use the same picker, stopping at `account` or `account:exchange`; `MarketSpec` params add a multiplier input that a catalogue pick fills in; lists, sets and dicts of these get one picker row per item
-- **Lists of objects**: a list param whose items are objects (e.g. `list[HedgeSpec]`) is edited as rows, one per item, each with an input per field of the item, by the same rules as top-level params (so a `MarketSpec` field gets its picker, and lists of objects nest). Clearing a field leaves it out of its item, so it takes its default; keys no field covers, and items that aren't objects, are kept as they are
-- **Tagged unions**: a field or list item that is one of several models told apart by a tag (a pydantic discriminated union, e.g. `list[MultiMaker | ASMaker]` on `process`) gets a segmented picker for the tag, then the picked model's inputs by the rules above; switching keeps the fields the models share, the tag is always sent, and issues whose `loc` names the variant (`['makers', 0, 'multi-maker', 'market']`) land on its inputs. A shared nested model (each maker's `params`) keeps only the keys the new model has too
-- **Folded models**: an optional nested model of more than six fields, none required (a process's tuning `params`), folds behind a `N fields · all default` line until something in it is set, or an issue or unfinished input lands in it
-- **Nested objects, JSON and decimals**: a nested model gets an input per field, in a box; a free dict or a list of plain values is edited as JSON; a decimal (`number` or `string` in the schema) is typed as text and sent as a string, so it keeps its digits; a `pattern` or `format` shows as a hint on a text field
-- **Class stacks**: New stack picks plain tasks or a kind from `/api/stack-kinds`; a class stack is edited through its kind's params form (by the rules above) instead of the task editor, sends only the fields that differ from their defaults, and shows each `engine.invalid-stack-params` error on the field at its `loc` path (issues no field shows are listed on top). The stack's page shows its kind and params; the plan shows the expanded tasks
-- **Stacks**: the stacks that need a look first (failed, drifted, detached by a hand takeover, a pause with a task running), each with why in a few words; a stack's page shows what isn't as declared beside the action that puts it right, its tasks (declared params beside running ones, linked to each task) and its history of applies, pauses, takeovers and removals. Every write (edit params, add or remove tasks, create, pause, resume or apply again, release, remove) shows the engine's plan first: findings by severity, with a reason input for each block a validator raised (engine checks can't be overridden), and the steps in the order they run with their diffs; confirming sends the plan's token, and a plan that changed in between comes back marked for review. Pause's plan stops every task of the stack, dependents first (e.g. makers, then the hedger). The page and the open stack live in the URL (`#stacks/<name>`). A task of a stack links to it, and stopping one (or starting or restarting one while its stack is paused) asks first, since that detaches the stack; a paused stack with a task running offers Pause again
-- **Processes**: params, requirements, states, streams, RPCs, restart policy (with its limit) and live tasks per process
-- **Themes**: follows the OS light/dark preference; the header button cycles system, light and dark
+A slim bar with **Tasks** and **Stacks**, and on `tn engine sim` a **SIM** tag that opens the Simulator; Processes, Metrics, Activity, the Simulator again, the theme and a refresh are behind "⋯". On a phone the bar is a tab bar at the bottom. The dashboard knows nothing about what a task does: it shows what the engine states.
+
+- **Tasks** (`/`): one list. Failed tasks are on top with one line of their error, with the tasks the engine keeps restarting after errors; a healthy task is a dot and a name; stopped ones are behind one row. A filter box searches by name and stack.
+- **A task's page**: its mark, one line on its state, Restart and Stop (or Start); Edit params, Activity, its process, Clear logs and Delete behind "⋯" (on a simulator also Kill). A failed task shows its error in full. Tabs: Logs (by run, newest first; the box filters by text, level or logger, and `-word` leaves lines out), Params, and State while it runs.
+- **Writes**: a write whose button says all there is to it runs at once (a stop can be taken back from its toast). One that does more shows what it does first, a line per task: stopping or restarting a task that others require, clearing logs, deleting, or anything that detaches a stack.
+- **The param form** (start or edit a task, declare or edit a stack) is a page, not a dialog. One text cell per param: the default in grey, `required` in grey, one help line for the cell that has the focus. A list of objects is a table with a column per item (duplicate, remove, add). A param that takes a market, an account, an asset or one of a few values opens a list to pick from; anything can be typed. There is no review step: a changed cell shows what it was, struck, and a click puts it back; the bar counts the changes, shows what is sent as JSON, discards (with undo) and sends. Ctrl+Z undoes typing, picks, added and removed columns and a discard; Ctrl+Enter sends.
+- **Stacks**: those that are not as declared first, each with why in one line. A stack's page has its tasks, its declaration and its history. Every stack write asks the engine for its plan first and shows it, a line per task; confirming sends the plan's token, so the engine applies exactly what was shown or answers with the new plan.
+- **Processes**: what can run here, and what requires what as a graph (of the live tasks or of the processes; the edge labels are a choice).
+- **Metrics**: what is out of band first, then the engine's figures; the tasks', the venues' and each process's own are a tab away, only when something reports them. The filter finds a metric by its name, or the series of a task or an account. A metric's page charts one series live or over a range.
+- **Activity**: who started, stopped and changed what, from the engine's stored audit (`GET /api/audit`).
+- **Simulator** (only on `tn engine sim`): checks, markets, faults, truth, events.
+- **Live feed**: the manager's websocket (`/api/ws`), falling back to polling. When the manager stops answering the bar says so on every page and what the page last knew turns grey; when it never answered, the page says that and offers a retry.
+- **Theme**: dark until light or the system's is picked ("⋯"); the choice is remembered.
+
+## Pages and URLs
+
+Every page, tab and filter has a URL, so reload, Back and a pasted link keep the view. The manager answers any path that is no file of the build with the app (`UiFiles` in `manager/api.py`), so deep links open.
+
+| URL | Page |
+|---|---|
+| `/` and `/tasks?q=&stopped=` | Tasks |
+| `/tasks/new?process=<name>` | Start a task (without `process`: pick one first) |
+| `/tasks/<process>/<id>?tab=&q=` | One task: `tab` is `logs`, `params` or `state`; `q` filters the log |
+| `/tasks/<process>/<id>/edit` | Edit a task's params |
+| `/stacks?q=` | Stacks |
+| `/stacks/new` | Declare a stack |
+| `/stacks/<name>?tab=` | One stack: `tasks`, `declaration` or `history` |
+| `/stacks/<name>/edit?task=` | Edit a stack's declaration (`task`: the column to open on) |
+| `/processes?tab=&q=&graph=&labels=&alone=` | Processes; `tab=requirements` is the graph, of the live tasks or with `graph=types` of the processes |
+| `/processes/<name>?tab=` | One process: `tasks`, `params` or `about` |
+| `/metrics?q=&group=` | Metrics: `group` is `engine`, `tasks`, `venues` or `processes` |
+| `/metrics?metric=&series=&range=&tab=` | One metric with one of its series: `tab` is `series` or `about` |
+| `/activity?q=` | Activity |
+| `/sim?tab=&market=&type=&q=` | The simulated venue: `tab` is `checks`, `markets`, `faults`, `truth` or `events` |
+
+Links from before pages had paths (`/#stacks/<name>`, `/#metrics`) still open the page they meant. Build links with the helpers in `src/lib/routes.ts`, and keep view state in the URL with `src/lib/url.ts`.
+
+## Layout of the source
+
+- `src/routes/`: one file per page; `+layout.svelte` holds the feeds, the shell and the two hosts that carry out a write from any page
+- `src/lib/pages/<page>/`: what one page is made of, with its own tests
+- `src/lib/shell/`: the bar, the phone tab bar, and `TaskActions.svelte`, which carries out what `act(kind, key)` (`src/lib/taskActions.ts`) asks for
+- `src/lib/form/`: the param form. `model.ts` is the form as data (sections, cells, changes, what is sent, undo), `text.ts` reads and shows a value as text, `choices.ts` loads what a cell offers to pick, `Cell.svelte` is one cell, `ParamForm.svelte` the tables, `FormPage.svelte` the page and its bar, `TaskForm.svelte` and `StackForm.svelte` the two forms, `ProcessPick.svelte` and `ProcessList.svelte` the choice of a process before them
+- `src/lib/ui/`: the shared components (head, list, mark, table, tabs, menu, dialog, sheet, toast, ...); `/dev/components` on the dev server shows them
+- `src/lib/components/`: the engine's plan (`PlanView`), the dialog of a stack write (`StackWrite`), the requirements graph, the metric charts
+- `src/lib/derive.ts`: marks, short reasons and status wording, in one tested place; `src/lib/live.ts` holds the stores pages read them from
+- `src/styles/`: tokens (dark and light), base classes and motion; fonts and the interface's icons are bundled. The only requests to another host are the asset and venue icons that the engine's market listings name, shown in the list a market or asset is picked from
+
+## Motion
+
+One set of timings, as tokens in `src/styles/tokens.css` and as `T` in `src/lib/ui/motion.ts`: 100 ms for hover and focus, 160 ms in and 110 ms out for dialogs and menus, 200 ms in and 140 ms out for a phone's sheets, 180 ms for a row that moves or a tab's underline, 900 ms for the flash of a value that changed. Reduced motion turns all of them off.
+
+Nothing moves on first paint, on a page change or because a poll came in:
+
+- a list's rows settle (`animate:settle` with `listMoves()`) only when that list's own order or membership changes; a long list uses `flipRows()`, which measures each row once per update
+- `holdStill()` keeps rows from sliding while a page's first data lands, and `settled` in `src/lib/live.ts` tells a page that tasks and stacks are both in, so it is drawn once and nothing below is pushed down
+- a value flashes (`use:flash`) only when it changes after it was first shown
 
 ## Configuration
 

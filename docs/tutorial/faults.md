@@ -63,9 +63,9 @@ Three things are new, each timed in seconds from the start:
 tn engine sim -d 60
 ```
 
-Open the **Sim** tab, then **Faults**. Both rules are listed, with how often each has applied so far:
+Click **SIM**, then the **Faults** tab. Both rules are listed, with how often each has applied so far:
 
-![The Faults tab: under Rules, the two faults from the config, a reject on place_order and an outage everywhere, with their Applied counts outlined in red: 2 and 17.](../media/tutorial/faults.png)
+![The Faults tab of the Simulator page, with the two faults from the config, both spent: a reject on place_order and an outage everywhere. Their Applied counts are outlined in red: 2 times and 12 times.](../media/tutorial/faults.png)
 
 ## What the rehearsal shows
 
@@ -88,17 +88,17 @@ tribulnation.sdk.core.exc.NetworkError: NetworkError(sim: sim is unreachable)
 
 **The jump** went through the bid. The **Markets** tab shows what that left behind:
 
-![The Markets tab of the Sim page after the jump: BTC near 58000, and the market sim:perp:BTC with its Position, 0.01, outlined in red.](../media/tutorial/position.png)
+![The Markets tab of the Simulator page after the jump: BTC near 58,000, and the market sim:perp:BTC with its position, +0.01, outlined in red. The line under the title says 1 check is failing.](../media/tutorial/position.png)
 
-`Quote` bought 0.01 BTC, and nothing in it ever sells. The **Checks** tab flags the same thing.
+`Quote` bought 0.01 BTC, and nothing in it ever sells. The **Checks** tab flags the same position.
 
 None of this is the engine failing. It is what your code does on a bad day, and you have now seen it without losing money. What to do about each one is a decision for your strategy.
 
 ## Recap
 
-`[[sim.faults]]` schedules faults and `script` schedules prices. The Sim tab shows what applied and what it left on the venue.
+`[[sim.faults]]` schedules faults and `script` schedules prices. The Simulator page shows what applied and what it left on the venue.
 
-Hover a column of the Faults tab for what each kind of fault does. To run a rehearsal as a test, see [The simulator in tests](../reference/python.md#the-simulator-in-tests).
+On the Faults tab, **What each fault does** explains each kind of fault. To run a rehearsal as a test, see [The simulator in tests](../reference/python.md#the-simulator-in-tests).
 
 <!-- next -->
 

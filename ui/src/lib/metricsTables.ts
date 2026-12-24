@@ -1,9 +1,9 @@
-// Cells, cards and rows of the Metrics page, built from the summary: aggregation across
-// series, no-data reasons, small multiples and the Tasks and Venues tables.
+// The Metrics page, built from the summary: each metric as one line (its series folded into one figure), in the
+// sections the page shows, what is out of band, and one metric with all its series.
 
 import type { BandState, Bands, Flag, MetricDecl, MetricsSummary, SeriesSummary, SparkPoint } from './metrics'
-import { bandOf, declLookup, filterSeries, headline } from './metricsData'
-import type { DeclLookup, Filters } from './metricsData'
+import { bandOf, fmtStat, headline, metricName, scaleOf } from './metricsData'
+import type { Scale } from './metricsData'
 
 /** One value on the page: possibly several series folded into one. */
 export type Cell = {
@@ -85,107 +85,15 @@ function worstBand(bands: (BandState | null | undefined)[]): BandState | null {
   return bands.includes('bad') ? 'bad' : bands.includes('warn') ? 'warn' : bands.includes('ok') ? 'ok' : null
 }
 
-/** A short label for one series among its siblings: market coin, account, task id or process. */
-export function seriesLabel(s: SeriesSummary, siblings: SeriesSummary[] = []): string {
-  const base = placeLabel(s, siblings)
-  return s.extra ? `${s.extra} · ${base}` : base
-}
-
-function placeLabel(s: SeriesSummary, siblings: SeriesSummary[] = []): string {
-  // A collateral (`sim_a:sim_a:USDT`) or margin pool (`sim_a:perp`) reads by its last part, with the account when several.
-  const coin = s.market ? s.market.split(':').pop() ?? s.market : null
-  const multiAccount = new Set(siblings.map(x => x.account)).size > 1
-  if (coin) return multiAccount && s.account ? `${s.account} ${coin}` : coin
-  if (s.account) return s.account
-  return s.task ? s.task.slice(s.task.indexOf('/') + 1) : s.host
-}
-
-/** A card: one metric, with small multiples when it has several series. */
-export type Card = {
-  key: string
-  title: string
-  origin: string
-  decl: MetricDecl
-  total: Cell
-  multiples: { label: string, cell: Cell }[]
-  /** The multiples are a breakdown by this extra label (`reason`), folded across tasks */
-  breakdown?: string
-  /** Set when this card could not be built; the rest of the page still renders */
-  error?: string
-}
-
-function cardOf(decl: MetricDecl, series: SeriesSummary[], origin: string, title = decl.name): Card {
-  try {
-    return buildCard(decl, series, origin, title)
-  } catch (e) {
-    const total: Cell = { decl, value: null, band: null, spark: [], series, reason: null }
-    return { key: `${origin}|${decl.name}`, title, origin, decl, total, multiples: [], error: e instanceof Error ? e.message : String(e) }
-  }
-}
-
-function buildCard(decl: MetricDecl, series: SeriesSummary[], origin: string, title: string): Card {
-  const total = cellOf(series, decl)
-  if (decl.extra && series.length) {
-    // A breakdown by the extra label (`reason`): one row per value, folded across tasks, largest first.
-    const byExtra = group(series, s => s.extra ?? 'none')
-    const multiples = [...byExtra.entries()].map(([label, ss]) => ({ label, cell: cellOf(ss, decl) }))
-      .sort((a, b) => (b.cell.value ?? -1) - (a.cell.value ?? -1) || a.label.localeCompare(b.label))
-    return { key: `${origin}|${decl.name}`, title, origin, decl, total, multiples, breakdown: decl.extra.name }
-  }
-  // One row per label (market, account, task): series that share one (several tasks calling one market) fold
-  // into it, counters summed, the rest at their worst; the drawer still lists each series.
-  const byLabel = group(series, s => seriesLabel(s, series))
-  const multiples = byLabel.size > 1
-    ? [...byLabel.entries()].map(([label, ss]) => ({ label, cell: cellOf(ss, decl) })).sort((a, b) => a.label.localeCompare(b.label))
-    : []
-  return { key: `${origin}|${decl.name}`, title, origin, decl, total, multiples }
-}
-
-/** The page model: engine cards, task rows, account rows, std and plug-in cards. */
-export type Page = {
-  engine: Card[]
-  tasks: TaskRow[]
-  accounts: AccountRow[]
-  std: Card[]
-  plugins: { process: string, cards: Card[] }[]
-  /** Tasks and venues metrics no table column shows (and venue series without an account) */
-  taskCards: Card[]
-  venueCards: Card[]
-  lookup: DeclLookup
-}
-
-export type TaskRow = { task: string, process: string, cells: Record<TaskCol, Cell>, band: BandState | null }
-export type TaskCol = 'up' | 'restarts' | 'errors' | 'warnings' | 'log_errors' | 'loop' | 'handler' | 'inbox'
-export const TASK_COLS: { id: TaskCol, label: string, metric: string }[] = [
-  { id: 'up', label: 'up', metric: 'task.up' },
-  { id: 'restarts', label: 'restarts', metric: 'task.restarts' },
-  { id: 'errors', label: 'errors', metric: 'task.errors' },
-  { id: 'warnings', label: 'log warn', metric: 'task.log_warnings' },
-  { id: 'log_errors', label: 'log err', metric: 'task.log_errors' },
-  { id: 'loop', label: 'loop p99', metric: 'task.loop_time' },
-  { id: 'handler', label: 'handler p99', metric: 'task.handler_time' },
-  { id: 'inbox', label: 'inbox', metric: 'task.inbox_depth' },
-]
-
-export type AccountRow = { account: string, cells: Record<AccountCol, Cell>, band: BandState | null }
-export type AccountCol = 'placed' | 'cancels' | 'calls' | 'write_rtt' | 'rejected' | 'errors' | 'fill_lag' | 'feed_down' | 'margin'
-/** Account table columns: placed/cancels/calls per minute, write rtt p99, rejected, errors; fill lag p90, feed down, worst margin.
- *  `venue.replaced` and `venue.read_rtt` are not columns: they get cards under the table. */
-export const ACCOUNT_COLS: { id: AccountCol, label: string, metrics: string[], tip?: string }[] = [
-  { id: 'placed', label: 'placed', metrics: ['venue.placed'] },
-  { id: 'cancels', label: 'cancels', metrics: ['venue.cancelled'] },
-  { id: 'calls', label: 'calls', metrics: ['venue.calls'] },
-  { id: 'write_rtt', label: 'write p99', metrics: ['venue.write_rtt'] },
-  { id: 'rejected', label: 'rejected', metrics: ['venue.rejected'] },
-  { id: 'errors', label: 'errors', metrics: ['venue.errors', 'venue.rate_limited'] },
-  { id: 'fill_lag', label: 'fill lag p90', metrics: ['fill.lag'] },
-  { id: 'feed_down', label: 'feed down', metrics: ['fill_feed.down_s'] },
-  { id: 'margin', label: 'mm / equity', metrics: ['collateral.margin_ratio'], tip: 'Maintenance margin over equity, worst margin pool or isolated market. The venue liquidates at 100 %; the bands are the RiskWatch warn and critical ratios (default 50 % and 75 %).' },
-]
-const IN_TABLE = new Set(ACCOUNT_COLS.flatMap(c => c.metrics))
-
-function worst(cells: Cell[]): BandState | null {
-  return cells.some(c => c.band === 'bad') ? 'bad' : cells.some(c => c.band === 'warn') ? 'warn' : cells.some(c => c.band) ? 'ok' : null
+/**
+ * The series a search keeps: those of the metrics `q` names (by the name on the page, the id or the owning process),
+ * and those of the tasks, accounts, venues and markets it names. Without `defs` only the labels are searched.
+ */
+export function searchSeries(series: SeriesSummary[], q: string, defs: MetricDecl[] = []): SeriesSummary[] {
+  const needle = q.trim().toLowerCase()
+  if (!needle) return series
+  const named = new Set(defs.filter(d => `${metricName(d)} ${d.id} ${d.owner ?? ''}`.toLowerCase().includes(needle)).map(d => d.id))
+  return series.filter(s => named.has(s.metric) || [s.task, s.account, s.venue, s.market].some(l => l?.toLowerCase().includes(needle)))
 }
 
 function group<T>(xs: T[], key: (x: T) => string | null): Map<string, T[]> {
@@ -199,58 +107,160 @@ function group<T>(xs: T[], key: (x: T) => string | null): Map<string, T[]> {
   return out
 }
 
-/** Build the page from the summary under the filters. */
-export function buildPage(sum: MetricsSummary, f: Filters): Page {
-  const lookup = declLookup(sum.defs)
-  const series = filterSeries(sum.series, f)
-  const byMetric = group(series, s => s.metric)
-  const of = (id: string) => byMetric.get(id) ?? []
-  const decl = (id: string) => lookup({ metric: id })?.decl ?? null
-  const inGroup = (g: MetricDecl['group']) => sum.defs.filter(d => d.group === g)
-
-  const engine = inGroup('engine').map(d => cardOf(d, of(d.id), 'engine'))
-
-  const taskSeries = series.filter(s => lookup(s)?.decl.group === 'tasks')
-  const tasks = [...group(taskSeries, s => s.task).entries()].map(([task, ss]) => {
-    const cells = Object.fromEntries(TASK_COLS.map(c => [c.id, cellOf(ss.filter(s => s.metric === c.metric), decl(c.metric))])) as Record<TaskCol, Cell>
-    return { task, process: task.split('/')[0], cells, band: worst(Object.values(cells)) }
-  }).sort((a, b) => a.task.localeCompare(b.task))
-
-  const venueSeries = series.filter(s => s.account && IN_TABLE.has(s.metric))
-  const accounts = [...group(venueSeries, s => s.account).entries()].map(([account, ss]) => {
-    const cells = Object.fromEntries(ACCOUNT_COLS.map(c => {
-      const mine = ss.filter(s => c.metrics.includes(s.metric))
-      const d = decl(c.metrics[0])
-      const cell = cellOf(mine, d)
-      // An account no feeder covers says so, not the metric's generic reason.
-      const why = !mine.length ? d?.no_data_by_account?.[account] : undefined
-      return [c.id, why ? { ...cell, reason: why } : cell]
-    })) as Record<AccountCol, Cell>
-    return { account, cells, band: worst(Object.values(cells)) }
-  }).sort((a, b) => a.account.localeCompare(b.account))
-
-  const std = inGroup('std').filter(d => !IN_TABLE.has(d.id)).map(d => cardOf(d, of(d.id), 'std'))
-
-  // Built-ins are shown by default: what no column shows gets a card.
-  const inTasks = new Set(TASK_COLS.map(c => c.metric))
-  const taskCards = inGroup('tasks').filter(d => !inTasks.has(d.id)).map(d => cardOf(d, of(d.id), 'tasks'))
-  const venueCards = inGroup('venues').flatMap(d => {
-    if (!IN_TABLE.has(d.id)) return [cardOf(d, of(d.id), 'venues')]
-    const loose = of(d.id).filter(s => !s.account)
-    return loose.length ? [cardOf(d, loose, 'venues', `${d.name} · no account`)] : []
-  })
-
-  const owners = group(inGroup('plugin'), d => d.owner ?? d.id.split(':')[0])
-  const plugins = [...owners.entries()].map(([process, ds]) => {
-    const cards = ds.map(d => cardOf(d, of(d.id), process))
-    addGapRow(cards, of)
-    return { process, cards }
-  }).sort((a, b) => a.process.localeCompare(b.process))
-
-  return { engine, tasks, accounts, std, plugins, taskCards, venueCards, lookup }
+/** One metric as a line of the page: its series folded into one figure (counters add up, the rest keep the worst). */
+export type MetricRow = {
+  decl: MetricDecl
+  name: string
+  /** The process that declares it, for a strategy's own metric */
+  owner: string
+  cell: Cell
+  /** The figure and its unit; a breakdown (stacks by status) has no one figure, so neither */
+  n: string
+  unit: string
+  /** The series the line opens: the worst, then the largest; null when it has none */
+  lead: number | null
 }
 
-/** Which of `series` a drawer opens on: the worst band, then the largest |value|. */
+/** A part of the page: the engine's own metrics, those of every task, of the venues, and what each process measures itself. */
+export type Section = {
+  id: 'engine' | 'tasks' | 'venues' | 'processes'
+  label: string
+  rows: MetricRow[]
+  /** Metrics with no figure now: behind one line, each with its reason (`cell.reason`) */
+  quiet: MetricRow[]
+}
+
+const SECTIONS: { id: Section['id'], label: string, groups: MetricDecl['group'][] }[] = [
+  { id: 'engine', label: 'Engine', groups: ['engine'] },
+  { id: 'tasks', label: 'Tasks', groups: ['tasks'] },
+  { id: 'venues', label: 'Venues', groups: ['venues', 'std'] },
+  { id: 'processes', label: 'Processes', groups: ['plugin'] },
+]
+
+function rowOf(decl: MetricDecl, series: SeriesSummary[]): MetricRow {
+  const cell = cellOf(series, decl)
+  const p = fmtStat(cell.value, decl, undefined, cell.quote)
+  const parts = decl.extra && cell.series.length > 1
+  // A yes/no of several series is how many say yes: "12 of 13", not the "no" of the one that does not.
+  const told = cell.series.filter(s => s.value !== null)
+  const counted = decl.unit === 'bool' && headline(decl) !== 'mean' && told.length > 1
+  return {
+    decl, cell, name: metricName(decl), owner: decl.group === 'plugin' ? decl.owner ?? decl.id.split(':')[0] : '',
+    n: parts || cell.value === null ? '' : counted ? String(told.filter(s => s.value! >= 0.5).length) : p.n,
+    unit: parts || cell.value === null ? '' : counted ? `of ${told.length}` : p.u,
+    lead: cell.series.length ? cell.series[leadIndex(cell.series)].id : null,
+  }
+}
+
+/**
+ * The page's sections. `q` keeps the metrics it names and the series of the tasks, accounts and markets it names
+ * (`searchSeries`); a metric with neither is left out. A section with no figure at all is left out too, except the
+ * engine's own when nothing is searched.
+ */
+export function sections(sum: MetricsSummary, q = ''): Section[] {
+  const searching = q.trim() !== ''
+  const byMetric = group(searchSeries(sum.series, q, sum.defs), s => s.metric)
+  const named = new Set(searching ? searchSeries(sum.defs.map(d => ({ metric: d.id }) as SeriesSummary), q, sum.defs).map(s => s.metric) : [])
+  return SECTIONS.map(({ id, label, groups }) => {
+    const all = sum.defs.filter(d => groups.includes(d.group) && (!searching || named.has(d.id) || byMetric.has(d.id)))
+      .map(d => rowOf(d, byMetric.get(d.id) ?? []))
+      .sort((a, b) => a.owner.localeCompare(b.owner))
+    const has = (r: MetricRow) => r.cell.value !== null || r.cell.series.length > 0
+    return { id, label, rows: all.filter(has), quiet: all.filter(r => !has(r)) }
+  }).filter(s => (s.id === 'engine' && !searching) || s.rows.length + (searching ? s.quiet.length : 0) > 0)
+}
+
+/** How long (s) a series that is back within its limits keeps its place among those out of band */
+export const HOLD_SECS = 60
+/** What was out of band lately: when each series was last bad, and last out of band at all (epoch s), as of `now` */
+export type Held = { now: number, last: Map<number, { bad: number, out: number }> }
+export const NOTHING_HELD: Held = { now: 0, last: new Map() }
+
+/**
+ * Notes which of `series` are out of band now. A value hovering at its limit changes band every few seconds; listed by the band
+ * of the moment, its row would come, go and change place as often, and the page under it would jump. So a series
+ * keeps its place for `HOLD_SECS` after it is back within its limits (see `heldBand`).
+ */
+export function holdBands(was: Held, series: SeriesSummary[], now: number): Held {
+  const last: Held['last'] = new Map()
+  for (const [id, e] of was.last) if (now - e.out < HOLD_SECS) last.set(id, e)
+  for (const s of series) {
+    if (s.band === 'bad' || s.band === 'warn') last.set(s.id, { bad: s.band === 'bad' ? now : last.get(s.id)?.bad ?? 0, out: now })
+  }
+  return { now, last }
+}
+
+/** The worst band a noted series had within the last `HOLD_SECS`. */
+function notedBand(held: Held, id: number): 'bad' | 'warn' | null {
+  const e = held.last.get(id)
+  if (!e) return null
+  return held.now - e.bad < HOLD_SECS ? 'bad' : held.now - e.out < HOLD_SECS ? 'warn' : null
+}
+
+/** The band a series is ordered by: its own while out of band, else the worst noted within the last `HOLD_SECS`. */
+export function heldBand(held: Held, s: Pick<SeriesSummary, 'id' | 'band'>): 'bad' | 'warn' | null {
+  const noted = notedBand(held, s.id)
+  return s.band === 'bad' || noted === 'bad' ? 'bad' : s.band === 'warn' ? 'warn' : noted
+}
+
+/**
+ * The summary with `task.up` as the rest of the dashboard reads a task: only of the tasks that are meant to run, which
+ * are those that run and those that failed. One that was stopped by hand or with its stack, or that finished, is not
+ * down, and one the engine no longer has is no task: neither is listed as not running.
+ */
+export function upOfMeant(sum: MetricsSummary, tasks: { key: string, status: string }[]): MetricsSummary {
+  const meant = new Set(tasks.filter(t => t.status !== 'stopped').map(t => t.key))
+  return { ...sum, series: sum.series.filter(s => s.metric !== 'task.up' || !s.task || meant.has(s.task)) }
+}
+
+/**
+ * The series that say something a task's status does not, out of band: those of running tasks and of the engine
+ * itself, as on the Overview. A task that failed or was stopped is out of every band at once; its series only
+ * repeat that it is down, and `task.up` is its status under another name.
+ */
+export function telling(series: SeriesSummary[], running: Set<string>): SeriesSummary[] {
+  return series.filter(s => s.metric !== 'task.up' && (!s.task || running.has(s.task)))
+}
+
+/**
+ * The series to list as out of band, bad before warn: those `held` noted within the last minute. Note the
+ * `telling` ones: then a series back within its limits, or of a task between two restarts, stays a minute.
+ */
+export function outOfBand(series: SeriesSummary[], held: Held): SeriesSummary[] {
+  const rank = (s: SeriesSummary) => (notedBand(held, s.id) === 'bad' ? 0 : 1)
+  return series.filter(s => notedBand(held, s.id)).sort((a, b) => rank(a) - rank(b))
+}
+
+/** One metric with all its series, for its own page: the open one, and the others to compare with. */
+export type Detail = {
+  decl: MetricDecl
+  /** Every series of the metric, out of band first (`heldBand`), then by name: a row keeps its place while its value changes */
+  series: SeriesSummary[]
+  /** The open series: the one asked for, else the worst (then the largest); null when the metric has none */
+  open: SeriesSummary | null
+  /** One scale for the list, so the series compare */
+  scale: Scale
+}
+
+/** The page of metric `id`, or null when no such metric is declared. */
+export function metricDetail(sum: MetricsSummary, id: string, seriesId: number | null, held: Held = NOTHING_HELD): Detail | null {
+  const decl = sum.defs.find(d => d.id === id)
+  if (!decl) return null
+  const mine = sum.series.filter(s => s.metric === id)
+  const rank = (s: SeriesSummary) => ({ bad: 2, warn: 1, none: 0 })[heldBand(held, s) ?? 'none']
+  const name = (s: SeriesSummary) => [s.task, s.account, s.market, s.extra, s.host].filter(Boolean).join(' ')
+  const series = [...mine].sort((a, b) => rank(b) - rank(a) || name(a).localeCompare(name(b)))
+  const open = mine.find(s => s.id === seriesId) ?? mine[leadIndex(mine)] ?? null
+  const quotes = new Set(mine.map(s => s.quote).filter(Boolean))
+  return { decl, series, open, scale: scaleOf(decl, mine.map(s => s.value), quotes.size === 1 ? [...quotes][0] : null) }
+}
+
+/** What a series is of, apart from its task: its labels as the engine has them, and its process when there are several. */
+export function seriesWhere(s: Pick<SeriesSummary, 'account' | 'market' | 'extra' | 'host'>, hosts = 1): string {
+  return [s.extra, s.account, s.market, hosts > 1 ? s.host : null].filter(Boolean).join(' · ')
+}
+
+/** Which of `series` a cell opens: the worst band, then the largest |value|. */
 export function leadIndex(series: SeriesSummary[]): number {
   const rank = (s: SeriesSummary) => (s.band === 'bad' ? 2 : s.band === 'warn' ? 1 : 0)
   let best = 0
@@ -260,27 +270,4 @@ export function leadIndex(series: SeriesSummary[]): number {
     if (rank(s) > rank(b) || (rank(s) === rank(b) && size(s) > size(b))) best = i
   })
   return best
-}
-
-/** The headline stat of a cell's metric, for labels (`p99`, `rate`, …). */
-export function cellStat(c: Cell): string {
-  return c.decl ? headline(c.decl) : 'last'
-}
-
-export const GAP_LABEL = 'no guard'
-export const GAP_TIP = 'Not live and no guard holding (replace and post-fill gaps): 1 − quoting − Σ paused, worst task'
-
-/** A maker's `paused` card gets one computed row: the share of time with no order live and no guard
- *  holding (replace and post-fill gaps), 1 − quoting − Σ paused per task, the worst task shown. */
-export function addGapRow(cards: Card[], of: (id: string) => SeriesSummary[]): void {
-  const paused = cards.find(c => c.decl.name === 'paused' && c.decl.unit === 'bool' && c.breakdown)
-  const quoting = cards.find(c => c.decl.name === 'quoting' && c.decl.unit === 'bool')
-  if (!paused || !quoting || paused.error) return
-  const q = of(quoting.decl.id).filter(s => s.task && s.value !== null)
-  const held = of(paused.decl.id)
-  const gaps = q.map(s => 1 - (s.value ?? 0) - held.filter(p => p.task === s.task).reduce((a, p) => a + (p.value ?? 0), 0))
-  if (!gaps.length) return
-  const value = Math.max(0, Math.min(1, Math.max(...gaps)))
-  // No series of its own: the card's drawer stays on `paused` (quoting has its own card).
-  paused.multiples.push({ label: GAP_LABEL, cell: { decl: paused.decl, value, band: null, spark: [], series: [], reason: null } })
 }

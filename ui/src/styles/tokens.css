@@ -1,0 +1,89 @@
+/* The engine's look on the @tribulnation/ui tokens (`--bg`, `--surface`, `--border`, `--text`, `--muted`, `--accent`…,
+   set by `data-mode` and `data-palette` on <html>): the wire ground, status colours, sizes and motion.
+   Components use only tokens from that package and from this file. */
+
+:root {
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-data: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius: 2px;
+  /* The bar on top (a phone has a tab bar at the bottom instead) and the column under it. */
+  --bar-height: 48px;
+  --tabbar-height: 3.5rem;
+  --page-width: 920px;
+  /* The content column's padding; the phone values are set in the media query below. */
+  --pad-top: 24px;
+  --pad-x: 24px;
+  --pad-bottom: 72px;
+
+  /* spacing */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+
+  /* type */
+  --fs-label: 10.5px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+
+  /* motion: see motion.css and lib/ui/motion.ts */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --t-fast: 100ms;
+  --t-enter: 160ms;
+  --t-exit: 110ms;
+  --t-sheet: 200ms;
+  --t-sheet-exit: 140ms;
+  --t-move: 180ms;
+  --t-flash: 900ms;
+  /* What keeps going while something is under way: a pip that pulses, a spinner. */
+  --t-pulse: 1.6s;
+  --t-spin: 0.7s;
+
+  /* layers */
+  --z-chrome: 20;
+  --z-scrim: 60;
+  --z-menu: 90;
+  --z-toast: 100;
+}
+
+html[data-mode='dark'] {
+  color-scheme: dark;
+  --bg: #07080a;
+  /* The package's grey is 4.1:1 on this ground; small labels and units need 4.5:1, also on --surface-2. */
+  --muted-2: #808797;
+  --green: #4ade80; --red: #f87171; --blue: #60a5fa; --yellow: #fbbf24; --purple: #c084fc;
+  --green-text: #4ade80; --red-text: #f87171; --yellow-text: #fbbf24; --blue-text: #60a5fa;
+  --shadow-color: rgba(0, 0, 0, 0.4);
+  --backdrop: rgba(5, 6, 8, 0.68);
+}
+html[data-mode='light'] {
+  color-scheme: light;
+  --bg: #fbfaf7;
+  --green: #16a34a; --red: #dc2626; --blue: #2563eb; --yellow: #ca8a04; --purple: #7c3aed;
+  --green-text: #15803d; --red-text: #b91c1c; --yellow-text: #92610a; --blue-text: #1d4ed8;
+  --shadow-color: rgba(20, 23, 28, 0.14);
+  --backdrop: rgba(20, 23, 28, 0.35);
+}
+
+html {
+  --border-soft: color-mix(in srgb, var(--border) 55%, transparent);
+  --row-hover: color-mix(in srgb, var(--text) 5%, transparent);
+  --red-soft: color-mix(in srgb, var(--red) 11%, transparent);
+  --green-soft: color-mix(in srgb, var(--green) 11%, transparent);
+  --yellow-soft: color-mix(in srgb, var(--yellow) 12%, transparent);
+  --blue-soft: color-mix(in srgb, var(--blue) 12%, transparent);
+  --focus-ring: color-mix(in srgb, var(--accent) 25%, transparent);
+  --shadow-pop: 0 16px 48px var(--shadow-color);
+
+}
+
+@media (max-width: 768px) {
+  :root {
+    --pad-top: 12px;
+    --pad-x: 16px;
+    --pad-bottom: 40px;
+  }
+}

@@ -1,0 +1,33 @@
+/* Form controls of the dialogs: a label over an input. The parameter form has its own (`lib/form`). */
+
+.fg { margin-bottom: var(--s4); }
+/* A field's label: plain words, quieter than the value under it. */
+.fl {
+  display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;
+  font-size: var(--fs-sm); font-weight: 500; color: var(--muted);
+}
+.fl-hint { font-weight: 400; color: var(--muted-2); }
+.ferr { font-size: var(--fs-sm); color: var(--red); margin-top: 4px; }
+.fi {
+  width: 100%; height: 34px; padding: 0 var(--s3);
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text);
+  font-size: var(--fs-md); font-family: inherit; outline: none;
+}
+.fi:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.fi::placeholder { color: var(--muted-2); }
+.fi.mono { font-family: var(--font-data); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fi.invalid { border-color: var(--red); }
+
+/* A number's unit (bps, USD): at the end of its input, apart and muted. */
+.fi-num { position: relative; display: flex; }
+.fi-num.has-unit > .fi { padding-right: 44px; }
+.fi-unit {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+  font-size: var(--fs-label); color: var(--muted-2); pointer-events: none;
+}
+
+@media (max-width: 720px) {
+  /* Tap targets of 40px, and 16px text so a phone does not zoom into the input. */
+  .fi { height: 40px; font-size: 16px; }
+}

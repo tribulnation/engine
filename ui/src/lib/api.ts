@@ -1,5 +1,6 @@
 import type {
-  Attempt, AuditEntry, Health, LogEntry, Plan, PlanResponse, Process, StackKind, StackReq, StackState, Task,
+  Attempt, AuditEntry, Health, LogEntry, Plan, PlanResponse, Process, StackKind, StackReq, StackState, StoredAction, Task,
+  TaskAuditEntry,
 } from './types'
 import type { AssetEntry } from './assets'
 import type { MarketAccount, MarketListing } from './markets'
@@ -40,11 +41,14 @@ export type ErrorDetail = string | ValidationIssue[] | {
 export class ApiError extends Error {
   status: number
   detail: ErrorDetail | null
+  /** Nothing came with the status: a proxy in front of an engine that is down answers like this */
+  blank: boolean
 
-  constructor(status: number, statusText: string, detail: ErrorDetail | null) {
-    super(errorMessage(detail) ?? `${status} ${statusText}`)
+  constructor(status: number, statusText: string, detail: ErrorDetail | null, blank = false) {
+    super(errorMessage(detail) ?? `${status} ${statusText}`.trim())
     this.status = status
     this.detail = detail
+    this.blank = blank
   }
 
   /** Tasks a start is waiting for, when it failed on unmet dependencies. */
@@ -60,13 +64,31 @@ export class ApiError extends Error {
   }
 }
 
+/** A validation message without the prefix its validator adds: "Value error, sell needs a floor" says "sell needs a floor". */
+export function plainIssue(msg: string): string {
+  const said = msg.replace(/^(Value|Assertion) error, /, '')
+  return said || msg
+}
+
 function errorMessage(detail: ErrorDetail | null): string | null {
   if (detail === null) return null
-  if (typeof detail === 'string') return detail
+  if (typeof detail === 'string') return plainIssue(detail)
   if (Array.isArray(detail)) {
-    return detail.map(i => (i.loc.length ? `${i.loc.join('.')}: ` : '') + i.msg).join('; ')
+    return detail.map(i => (i.loc.length ? `${i.loc.join('.')}: ` : '') + plainIssue(i.msg)).join('; ')
   }
-  return detail.message
+  return plainIssue(detail.message)
+}
+
+/** What is said when no answer came at all, instead of the browser's "Failed to fetch". */
+export const NO_ANSWER = 'The engine did not answer.'
+
+/**
+ * What an engine that answers with errors said, for the page to say instead of "does not answer"; empty when nothing
+ * came from it (no answer, or a gateway's status with nothing in it).
+ */
+export function engineFault(e: unknown): string {
+  if (!(e instanceof ApiError) || e.blank || [502, 503, 504].includes(e.status)) return ''
+  return e.detail === null ? e.message : `${e.status}: ${e.message}`
 }
 
 /** A readable message for anything a request may throw. */
@@ -80,10 +102,19 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     init.headers = { 'Content-Type': 'application/json' }
     init.body = JSON.stringify(body)
   }
-  const r = await fetch(`${BASE}${path}`, init)
+  let r: Response
+  try {
+    r = await fetch(`${BASE}${path}`, init)
+  } catch (e) {
+    // A request given up on purpose stays what it is.
+    if (e instanceof DOMException && e.name === 'AbortError') throw e
+    throw new Error(NO_ANSWER)
+  }
   if (!r.ok) {
-    const json = await r.json().catch(() => null) as { detail?: ErrorDetail } | null
-    throw new ApiError(r.status, r.statusText, json?.detail ?? null)
+    const text = await r.text().catch(() => '')
+    let json: { detail?: ErrorDetail } | null = null
+    try { json = JSON.parse(text) as { detail?: ErrorDetail } | null } catch { /* no JSON: the status says it */ }
+    throw new ApiError(r.status, r.statusText, json?.detail ?? null, !text.trim())
   }
   if (r.status === 204) return undefined as T
   return r.json() as Promise<T>
@@ -108,8 +139,8 @@ function query(params: Record<string, string | number | boolean | string[] | und
 export async function fetchHealth(): Promise<Health> {
   try {
     return await request<Health>('GET', '/health')
-  } catch {
-    return { status: 'offline' }
+  } catch (e) {
+    return { status: 'offline', fault: engineFault(e) || undefined }
   }
 }
 
@@ -180,11 +211,28 @@ export function fetchStack(name: string): Promise<StackState> {
   return request('GET', stackPath(name))
 }
 
+/** A stack audit entry as stored by any engine: an older one's plan has neither `errors` nor `warnings`. */
+function whole(e: AuditEntry): AuditEntry {
+  return e.plan ? { ...e, plan: { ...e.plan, errors: e.plan.errors ?? [], warnings: e.plan.warnings ?? [] } } : e
+}
+
 /** Pauses, applies, resumes and deletes of a stack, newest first. */
 export async function fetchStackAudit(name: string, limit = 50): Promise<AuditEntry[]> {
   const entries: AuditEntry[] = await request('GET', stackPath(name, '/audit') + query({ limit }))
-  // Entries stored by an older engine have neither `errors` nor `warnings`.
-  return entries.map(e => e.plan ? { ...e, plan: { ...e.plan, errors: e.plan.errors ?? [], warnings: e.plan.warnings ?? [] } } : e)
+  return entries.map(whole)
+}
+
+/** How many entries `fetchAudit` asks for unless told otherwise: an answer shorter than this is the whole history. */
+export const AUDIT_LIMIT = 100
+
+/**
+ * The engine's stored history, newest first: every stack's changes and every task's direct starts, restarts and
+ * stops in one list, also of stacks and tasks that are gone. What the engine did on its own (auto-starts, cascaded
+ * stops, giving up after the last attempt) is not stored: only the live feed has it.
+ */
+export async function fetchAudit(limit = AUDIT_LIMIT): Promise<StoredAction[]> {
+  const entries: StoredAction[] = await request('GET', '/audit' + query({ limit }))
+  return entries.map(e => 'stack' in e ? whole(e) : e)
 }
 
 /** The registered stack kinds, each with its params schema. */
@@ -285,10 +333,6 @@ export function regenerateBooks(): Promise<void> {
   return request('POST', simPath('crowd', 'regenerate') + actor())
 }
 
-export function fetchFaults(): Promise<FaultData[]> {
-  return request('GET', '/sim/faults')
-}
-
 export function addFault(fault: FaultReq, label: string | null = null): Promise<FaultData> {
   return request('POST', simPath('faults') + actor(), { fault, label })
 }
@@ -299,10 +343,6 @@ export function removeFault(id: number): Promise<void> {
 
 export function clearFaults(): Promise<void> {
   return request('DELETE', simPath('faults') + actor())
-}
-
-export function fetchSimChecks(): Promise<ChecksData> {
-  return request('GET', '/sim/checks')
 }
 
 /** Restart the checks from now, with a new config or the current one. */

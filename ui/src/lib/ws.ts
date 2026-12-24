@@ -2,7 +2,7 @@
 
 import { get } from 'svelte/store'
 import {
-  attempts, health, lastRefresh, logScope, logs, processes, pushControl, selectedKey,
+  attempts, health, lastRefresh, loaded, logScope, logs, processes, pushControl, selectedKey,
   mergeStates, setTasks, upsertTask, setStacks, upsertStack, removeStack,
 } from './stores'
 import type { FeedStatus } from './stores'
@@ -59,6 +59,11 @@ export type FeedEvent = {
 
 function stamp() {
   lastRefresh.set(new Date().toLocaleTimeString('en', { hour12: false }))
+}
+
+/** A read of everything failed: the page is offline, and says what the engine answered when it did answer. */
+export function lost(e: unknown) {
+  health.set({ status: 'offline', fault: api.engineFault(e) || undefined })
 }
 
 /** Fetch everything the dashboard lists over HTTP. */
@@ -142,9 +147,9 @@ export function createFeed(onStatus: (s: FeedStatus) => void) {
 
   function startPoll() {
     stopPoll()
-    pollOnce().catch(() => { health.set({ status: 'offline' }) })
+    pollOnce().catch(lost)
     pollTimer = setInterval(() => {
-      pollOnce().catch(() => { health.set({ status: 'offline' }) })
+      pollOnce().catch(lost)
     }, 2000)
     onStatus('polling')
   }
@@ -179,6 +184,10 @@ export function createFeed(onStatus: (s: FeedStatus) => void) {
   function scheduleReconnect() {
     if (destroyed) return
     attempt++
+    // The first page of data does not wait for the websocket: where it cannot connect, one read
+    // over HTTP fills the page now, and the retries below go on as before. When that read fails too
+    // and the page has nothing to show, the engine does not answer: said now, not three retries on.
+    if (attempt === 1 && !get(loaded)) pollOnce().catch(e => { if (!get(loaded)) lost(e) })
     if (attempt > 3) {
       // Poll after 3 failed attempts, and retry the websocket every 30s.
       startPoll()

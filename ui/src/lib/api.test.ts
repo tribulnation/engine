@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import * as api from './api'
-import { ApiError } from './api'
+import { ApiError, engineFault, NO_ANSWER, plainIssue } from './api'
 import { fakeEngine } from './testing'
 import type { Plan } from './types'
 import fixture from './fixtures/stacks.json'
@@ -60,5 +60,34 @@ describe('stack requests', () => {
     const e = await api.fetchStack('x').catch(e => e)
     expect(e.status).toBe(404)
     expect(e.plan).toBeNull()
+  })
+})
+
+describe('what a failed request says', () => {
+  it('drops the prefix pydantic puts before a validator\'s own words, in a refusal and in each issue of one', async () => {
+    expect(plainIssue('Value error, sell needs a floor')).toBe('sell needs a floor')
+    expect(plainIssue('Assertion error, qty must be positive')).toBe('qty must be positive')
+    expect(plainIssue('Field required')).toBe('Field required')
+    // Never down to nothing.
+    expect(plainIssue('Value error, ')).toBe('Value error, ')
+    fakeEngine(() => ({ status: 422, json: { detail: [{ loc: ['params', 'qty'], msg: 'Value error, qty must be positive' }] } }))
+    expect((await api.fetchStack('x').catch(e => e)).message).toBe('params.qty: qty must be positive')
+    fakeEngine(() => ({ status: 400, json: { detail: 'Value error, no such market' } }))
+    expect((await api.fetchStack('x').catch(e => e)).message).toBe('no such market')
+  })
+
+  it('tells an engine that answers with an error from one that does not answer', async () => {
+    fakeEngine(() => ({ status: 500, json: { detail: 'boom' } }))
+    expect(await api.fetchHealth()).toEqual({ status: 'offline', fault: '500: boom' })
+    // Nothing in the answer, or a gateway's status: nothing came from the engine itself.
+    fakeEngine(() => ({ status: 500 }))
+    expect(await api.fetchHealth()).toEqual({ status: 'offline', fault: undefined })
+    fakeEngine(() => ({ status: 502, json: { detail: 'bad gateway' } }))
+    expect(await api.fetchHealth()).toEqual({ status: 'offline', fault: undefined })
+    globalThis.fetch = (async () => { throw new TypeError('Failed to fetch') }) as typeof fetch
+    const e = await api.fetchTasks().catch(e => e)
+    expect(e.message).toBe(NO_ANSWER)
+    expect(engineFault(e)).toBe('')
+    expect(await api.fetchHealth()).toEqual({ status: 'offline', fault: undefined })
   })
 })

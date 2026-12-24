@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  ASSET_ID, ASSET_ID_FORMAT, assetAccountsFirst, assetExchangesFirst, assetLabel, assetMarketsFirst, formAsset,
+  ASSET_ID, ASSET_ID_FORMAT, assetAccountsFirst, assetLabel, formAsset,
   loadAsset, nameField,
 } from './assets'
 import type { AssetEntry } from './assets'
-import type { MarketAccount, MarketEntry, MarketExchange } from './markets'
+import type { MarketAccount } from './markets'
 import type { FormField, Process, ProcessSchema } from './types'
 import { formFields } from './utils'
 import { fakeEngine } from './testing'
@@ -68,24 +68,6 @@ describe('nameField', () => {
 })
 
 describe('asset first', () => {
-  const market = (id: string, base: string): MarketEntry => ({ id, base, quote: 'usd-coin', multiplier: '1' })
-  const markets = [market('ETH', 'ethereum'), market('BTC', 'bitcoin'), market('SOL', 'solana'), market('kBTC', 'bitcoin')]
-
-  it('puts the asset\'s markets first, each part in its order', () => {
-    expect(assetMarketsFirst(markets, 'bitcoin').map(m => m.id)).toEqual(['BTC', 'kBTC', 'ETH', 'SOL'])
-    expect(assetMarketsFirst(markets, null).map(m => m.id)).toEqual(['ETH', 'BTC', 'SOL', 'kBTC'])
-    expect(assetMarketsFirst(markets, 'dogecoin').map(m => m.id)).toEqual(['ETH', 'BTC', 'SOL', 'kBTC'])
-  })
-
-  it('puts the exchanges that list the asset first', () => {
-    const exchanges: MarketExchange[] = [
-      { id: 'spot', kind: 'spot', markets: [market('ETH/USDC', 'ethereum')] },
-      { id: '', kind: 'perp', markets },
-    ]
-    expect(assetExchangesFirst(exchanges, 'bitcoin').map(e => e.kind)).toEqual(['perp', 'spot'])
-    expect(assetExchangesFirst(exchanges, null).map(e => e.kind)).toEqual(['spot', 'perp'])
-  })
-
   it('puts the accounts that trade the asset first', () => {
     const account = (id: string): MarketAccount => ({ id, venue: id, platform: id, name: id, testnet: false })
     const accounts = [account('aster'), account('dydx'), account('hl')]

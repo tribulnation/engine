@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-mode="dark" data-palette="coral">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -11,14 +11,12 @@
   <link rel="icon" href="%sveltekit.assets%/favicon-96x96.png" data-dark-href="%sveltekit.assets%/favicon-96x96-dark.png" type="image/png" sizes="96x96" />
   <link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" sizes="any" />
   <link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" sizes="180x180" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script>
-    // Apply a forced theme before first paint (see src/lib/theme.ts).
+    // Dark unless light or the system's mode was picked: set before first paint (see src/lib/theme.ts).
     try {
-      const t = localStorage.getItem('engine-theme')
-      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+      const picked = localStorage.getItem('engine-theme')
+      const light = picked === 'light' || (picked === 'system' && matchMedia('(prefers-color-scheme: light)').matches)
+      if (light) document.documentElement.dataset.mode = 'light'
     } catch {}
 
     // Swap raster favicons with the browser's colour scheme.

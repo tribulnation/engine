@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { Plan, StackState } from './types'
+import type { ApplyResult, Drift, FormField, Plan, StackState } from './types'
 import {
-  actions, alarm, blocked, changedFields, desiredTasks, detaches, filterStacks, fixAction, kindIssues, specChanges,
-  paramErrors, planSummary, quietPause, rowNote, sortStacks, stackActor, stackOfTask, statusTone, stepGroups,
-  statusWord, taskRows, why,
+  actions, alarm, blocked, detaches, doneSentence, driftLine, filterStacks, fixAction, planChanges, quietPause,
+  sortStacks, specChanges, stackActor, stackOfTask, taskRows,
 } from './stacks'
 import fixture from './fixtures/stacks.json'
 
@@ -15,6 +14,7 @@ const blockedPlan = fixture.blocked as unknown as Plan
 const resumePlan = fixture.resume as unknown as Plan
 const removePlan = fixture.remove as unknown as Plan
 const pausePlan = fixture.pause as unknown as Plan
+const changedPlan = fixture.changed.detail.plan as unknown as Plan
 
 function stack(name: string): StackState {
   const s = stacks.find(s => s.spec.name === name)
@@ -36,7 +36,6 @@ describe('how a stack stands', () => {
     expect(alarm(stack('demo-sigma'))).toBe(true)
     expect(alarm(stack('demo-epsilon'))).toBe(true)
     expect(alarm(stack('demo-chi'))).toBe(false)
-    expect(statusWord('detached')).toBe('Detached')
   })
 
   it('keeps a pause loud once a task of it runs, e.g. the hedger', () => {
@@ -45,8 +44,6 @@ describe('how a stack stands', () => {
     const s = { ...stack('demo-delta'), drift }
     expect(quietPause(s)).toBe(false)
     expect(alarm(s)).toBe(true)
-    expect(rowNote(s)).toBe('Paused · hedger/delta running')
-    expect(why(s)).toBe(message)
   })
 
   it('knows which hand actions detach a stack', () => {
@@ -57,20 +54,14 @@ describe('how a stack stands', () => {
     expect(detaches(stack('demo-sigma'), 'stop')).toBe(false)
   })
 
-  it('says why in a few words per row', () => {
-    expect(rowNote(stack('demo-beta'))).toBe('Failed: orders/beta')
-    expect(rowNote(stack('demo-epsilon'))).toBe('hedger/epsilon restarted with other params by ops')
-    expect(rowNote(stack('funding-alerts'))).toBe('funding-watch/all-venues failed')
-    expect(rowNote(stack('demo-sigma'))).toBe('maker/sigma stopped by ops')
-    expect(rowNote(stack('demo-delta'))).toBe('Paused by ops')
-    expect(rowNote(stack('demo-chi'))).toBe('3 tasks')
-    expect(why(stack('demo-chi'))).toBeNull()
-  })
-
-  it('colours a dead task red even when the stack only drifted', () => {
-    expect(statusTone(stack('funding-alerts'))).toBe('st-error')
-    expect(statusTone(stack('demo-epsilon'))).toBe('st-drifted')
-    expect(statusTone(stack('demo-delta'))).toBe('st-stopped')
+  it('says what is off with a task without repeating its name, in the first line of the engine\'s message', () => {
+    const failed = stack('funding-alerts').drift[0]
+    expect(driftLine(failed)).toMatch(/^failed with no restart left: RuntimeError: /)
+    expect(driftLine(failed)).not.toContain('funding-watch/all-venues')
+    expect(driftLine(stack('demo-epsilon').drift[0])).toBe('runs with other params')
+    expect(driftLine(stack('demo-sigma').drift[0])).toBe('stopped (requested)')
+    const long: Drift = { key: 'a/b', kind: 'failed', message: 'a/b failed: E: one: two: three\nTraceback', diff: {} }
+    expect(driftLine(long)).toBe('failed: E: one: two: three')
   })
 
   it('offers resume for a pause and apply-again for drift, failure or a takeover', () => {
@@ -124,68 +115,26 @@ describe('plans', () => {
     expect(blocked({ ...blockedPlan, errors: [], warnings: [{ id: 'engine.busy', message: 'm', data: {}, level: 'warning' }] })).toBe(false)
   })
 
-  it('orders steps stops first, then start layers', () => {
-    const groups = stepGroups(blockedPlan)
-    expect(groups[0].title).toBe('Stop')
-    expect(groups[0].steps.map(s => s.key)).toContain('hedger/epsilon')
-    expect(groups.slice(1).every(g => g.title.startsWith('Start'))).toBe(true)
-    expect(actions(resumePlan).map(s => s.key)).toEqual(['maker/sigma'])
+  it('tells a plan that changed from the one that was read: what is new in it and what left it', () => {
+    expect(planChanges(resumePlan, resumePlan)).toEqual({ added: new Set(), dropped: [] })
+    const moved = { ...resumePlan, steps: resumePlan.steps.map(s => s.key === 'hedger/sigma' ? { ...s, action: 'restart' as const } : s) }
+    expect([...planChanges(resumePlan, moved).added]).toEqual(['hedger/sigma'])
+    expect(planChanges(resumePlan, moved).dropped).toEqual([])
+    const gone = { ...resumePlan, steps: resumePlan.steps.map(s => ({ ...s, action: 'unchanged' as const })) }
+    expect(planChanges(resumePlan, gone).dropped.map(s => s.key)).toEqual(['maker/sigma'])
+    expect(planChanges(resumePlan, gone).added.size).toBe(0)
   })
 
-  it('says what a plan does in one line', () => {
-    expect(planSummary(resumePlan)).toBe('Starts 1 task')
-    expect(planSummary(removePlan)).toBe('Stops 3 tasks')
-    expect(planSummary(pausePlan)).toBe('Stops 3 tasks')
-    expect(planSummary({ ...pausePlan, steps: [] })).toBe('Nothing to stop: no task of the stack runs')
-    expect(planSummary({ ...resumePlan, steps: resumePlan.steps.filter(s => s.action === 'unchanged') }))
-      .toBe('Every task already runs as declared')
-    expect(planSummary({ ...blockedPlan, steps: [] })).toBe('Nothing can change until the errors are fixed')
-  })
-
-  it('reads field errors of invalid params by task and field', () => {
-    const plan = {
-      ...resumePlan,
-      errors: [{
-        id: 'engine.invalid-params', message: 'm',
-        data: { key: 'maker/x', errors: [{ loc: ['coin'], msg: 'Field required' }] }, level: 'error',
-      }],
-    } as Plan
-    expect(paramErrors(plan)).toEqual({ 'maker/x': { coin: 'Field required' } })
-  })
-})
-
-describe('class stack issues', () => {
-  it('reads the invalid params of a kind by loc path', () => {
-    const plan = {
-      ...fixture.resume,
-      errors: [{
-        id: 'engine.invalid-stack-params', message: 'm', level: 'error',
-        data: { kind: 'pair', errors: [{ loc: ['legs', 0, 'size'], msg: 'too big' }, { loc: [], msg: 'odd' }] },
-      }],
-    } as unknown as Plan
-    expect(kindIssues(plan)).toEqual({ 'legs.0.size': 'too big', '': 'odd' })
-    expect(kindIssues(fixture.blocked as unknown as Plan)).toEqual({})
-    // A tagged union's variant is in the loc, as the form's inputs under it are.
-    const tagged = {
-      ...plan,
-      errors: [{ ...plan.errors[0], data: { kind: 'market-group', errors: [{ loc: ['makers', 0, 'market-maker', 'market'], msg: 'Field required' }] } }],
-    } as unknown as Plan
-    expect(kindIssues(tagged)).toEqual({ 'makers.0.market-maker.market': 'Field required' })
-    expect(kindIssues(null)).toEqual({})
-  })
-})
-
-describe('editing', () => {
-  it('finds changed fields, treating a cleared input as the default', () => {
-    expect(changedFields({ a: 1, b: 'x' }, { a: 2, b: 'x' })).toEqual(['a'])
-    expect(changedFields({ a: 1 }, { a: 1, c: '' })).toEqual([])
-  })
-
-  it('declares the kept rows, blank inputs left to their defaults', () => {
-    expect(desiredTasks([
-      { process: 'maker', id: 'chi', values: { coin: 'chi', spread_bps: null }, removed: false },
-      { process: 'hedger', id: 'chi', values: {}, removed: true },
-    ])).toEqual([{ process: 'maker', id: 'chi', params: { coin: 'chi' } }])
+  it('says what an apply did, by name while the names fit', () => {
+    const steps = (plan: Plan, outcome: 'done' | 'failed' | 'skipped' = 'done') =>
+      plan.steps.map(s => ({ key: s.key, action: s.action, outcome, error: null }))
+    const result = (plan: Plan): Pick<ApplyResult, 'steps'> => ({ steps: steps(plan) })
+    expect(doneSentence(result(resumePlan))).toBe('Started maker/sigma, left 2 as they were.')
+    expect(doneSentence(result(removePlan))).toBe('Stopped 3 tasks.')
+    expect(doneSentence(result(changedPlan))).toBe('Restarted hedger/epsilon and maker/epsilon, left 1 as it was.')
+    expect(doneSentence({ steps: steps(resumePlan).filter(s => s.action === 'unchanged') })).toBe('Nothing had to change.')
+    expect(doneSentence({ steps: [] })).toBe('Done.')
+    expect(doneSentence({ steps: steps(removePlan, 'failed') })).toBe('Done.')
   })
 })
 

@@ -36,7 +36,7 @@ The manager serves JSON under `/api` on its port (`http://localhost:3121` by def
 | Assets | `GET /api/assets?q=&limit=`, `/api/assets/{id}` | Catalogue assets for the asset picker: `[{id, symbol, name, icon?, accounts}]` (`icon` only when the catalogue has one), best matches first, then those more accounts trade; without `q`, the traded ones. One asset, or 404 if it isn't catalogued. Under `tn engine sim`, the `[sim.assets]` assets too, by their names, first |
 | Live | `WS /api/ws`; `GET /api/streams` | The live feed; `ui` Stream events as SSE |
 | Debug | `GET /api/debug/memory` | Manager memory diagnostics |
-| Sim | `/api/sim/...` | Sim panel routes, only under `tn engine sim` |
+| Sim | `/api/sim/...` | The Simulator page's routes, only under `tn engine sim` |
 
 ## Scopes
 
@@ -64,7 +64,7 @@ Actions are attributed to `mcp:<X-TN-Actor>` (`mcp:local` without it).
 
 A tool takes only the arguments its input schema lists; any other is refused with `422`. A path argument (a stack's `name`, a task's `process` and `id`) is one escaped path segment: a value with `/`, an empty one, `.` or `..` is refused.
 
-`tools/list` leaves out the tools the caller's scopes don't reach. Code loading, clearing logs, debug and the sim panel have no tools. Requests must carry a loopback `Host` (`localhost`, `127.0.0.1` or `[::1]`), so a proxy forwards to the engine as `localhost`. Add the engine to Claude Code with `claude mcp add --transport http engine http://localhost:3121/mcp`.
+`tools/list` leaves out the tools the caller's scopes don't reach. Code loading, clearing logs, debug and the Simulator page have no tools. Requests must carry a loopback `Host` (`localhost`, `127.0.0.1` or `[::1]`), so a proxy forwards to the engine as `localhost`. Add the engine to Claude Code with `claude mcp add --transport http engine http://localhost:3121/mcp`.
 
 ## Tasks
 

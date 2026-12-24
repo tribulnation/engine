@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { get } from 'svelte/store'
-import { handleEvent, pollOnce } from './ws'
-import { stacks, stacksLoaded } from './stores'
+import { createFeed, handleEvent, pollOnce } from './ws'
+import { loaded, stacks, stacksLoaded } from './stores'
 import { fakeEngine } from './testing'
 import type { StackState } from './types'
 import fixture from './fixtures/stacks.json'
@@ -13,6 +13,8 @@ afterEach(() => {
   globalThis.fetch = realFetch
   stacks.set([])
   stacksLoaded.set(false)
+  loaded.set(false)
+  vi.unstubAllGlobals()
 })
 
 describe('stack feed events', () => {
@@ -41,5 +43,25 @@ describe('polling', () => {
     await pollOnce()
     expect(get(stacksLoaded)).toBe(false)
     expect(get(stacks)).toEqual([])
+  })
+})
+
+describe('the feed', () => {
+  it('reads once over HTTP as soon as the websocket fails to connect', async () => {
+    fakeEngine(c => ({ json: c.path === '/stacks' ? all : c.path === '/health' ? { status: 'ok' } : [] }))
+    /** A websocket that never opens: it closes as soon as it is made. */
+    class Dead {
+      onclose: (() => void) | null = null
+      constructor() { queueMicrotask(() => this.onclose?.()) }
+      close() {}
+    }
+    vi.stubGlobal('WebSocket', Dead)
+    const seen: string[] = []
+    const feed = createFeed(s => seen.push(s))
+    await vi.waitFor(() => expect(get(stacks)).toHaveLength(all.length))
+    feed.destroy()
+    // The page has its data while the feed is still on its first retry, long before it gives up and polls.
+    expect(get(loaded)).toBe(true)
+    expect(seen).not.toContain('polling')
   })
 })

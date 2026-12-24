@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { MetricDecl, MetricsSummary, SeriesSummary } from './metrics'
-import { NO_FILTERS } from './metricsData'
-import { GAP_LABEL, NOT_REPORTED, buildPage, cellOf, leadIndex, seriesLabel } from './metricsTables'
+import {
+  HOLD_SECS, NOTHING_HELD, NOT_REPORTED, cellOf, heldBand, holdBands, leadIndex, metricDetail, outOfBand, searchSeries, sections, seriesWhere, telling, upOfMeant,
+} from './metricsTables'
 
 const decl = (o: Partial<MetricDecl>): MetricDecl => ({
   id: 'x', kind: 'gauge', unit: 'count', labels: [], explain: null, bands: null, def_hash: 'h', group: 'engine', ...o, name: o.name ?? o.id ?? 'x',
@@ -49,17 +50,7 @@ describe('cellOf', () => {
   })
 })
 
-describe('seriesLabel', () => {
-  it('uses the market coin, adding the account when siblings span accounts', () => {
-    const a = series({ market: 'sim_a:perp:BTC', account: 'sim_a' })
-    const b = series({ market: 'sim_b:perp:BTC', account: 'sim_b' })
-    expect(seriesLabel(a, [a])).toBe('BTC')
-    expect(seriesLabel(a, [a, b])).toBe('sim_a BTC')
-    expect(seriesLabel(series({ task: 'maker/eth' }))).toBe('eth')
-  })
-})
-
-describe('buildPage', () => {
+describe('sections', () => {
   const sum: MetricsSummary = {
     now: 0,
     defs: [
@@ -83,50 +74,125 @@ describe('buildPage', () => {
     ],
   }
 
-  it('builds engine cards with no-data reasons', () => {
-    const page = buildPage(sum, NO_FILTERS)
-    expect(page.engine.map(c => c.title)).toEqual(['proc.cpu', 'worker.rpc'])
-    expect(page.engine[1].total).toMatchObject({ value: null, reason: 'single process' })
+  it('gives each metric one line, in the part of the page it belongs to', () => {
+    const parts = sections(sum)
+    expect(parts.map(p => [p.id, p.rows.map(r => r.name)])).toEqual([
+      ['engine', ['CPU']],
+      ['tasks', ['Running', 'Restarts']],
+      ['venues', ['Orders placed']],
+      ['processes', ['Quote edge']],
+    ])
   })
 
-  it('builds one row per task, banded by its worst cell', () => {
-    const page = buildPage(sum, NO_FILTERS)
-    expect(page.tasks.map(t => [t.task, t.band])).toEqual([['hedger/btc', null], ['maker/btc', 'bad']])
-    expect(page.tasks[0].cells.restarts.reason).toBe(NOT_REPORTED)
+  it('folds the series of a metric into one figure with its unit, and opens the worst of them', () => {
+    const [engine, tasks, venues, own] = sections(sum)
+    expect([engine.rows[0].n, engine.rows[0].unit]).toEqual(['20', '%'])
+    const restarts = tasks.rows[1]
+    expect([restarts.n, restarts.unit, restarts.cell.band]).toEqual(['4', '/h', 'bad'])
+    expect([venues.rows[0].n, venues.rows[0].unit]).toEqual(['45', '/min'])
+    expect([own.rows[0].owner, own.rows[0].n, own.rows[0].unit]).toEqual(['market-maker', '3', 'bps'])
+    expect(sum.series.find(s => s.id === own.rows[0].lead)?.task).toBe('market-maker/btc')
   })
 
-  it('sums venue counters per account and leaves missing std columns as no data', () => {
-    const page = buildPage(sum, NO_FILTERS)
-    expect(page.accounts).toHaveLength(1)
-    expect(page.accounts[0].cells.placed.value).toBe(0.75)
-    expect(page.accounts[0].cells.fill_lag.value).toBeNull()
+  it('keeps what has no figure behind one line, with the reason', () => {
+    const [engine, , venues] = sections(sum)
+    expect(engine.quiet.map(r => [r.name, r.cell.reason, r.lead])).toEqual([['Worker call', 'single process', null]])
+    expect(venues.quiet.map(r => [r.name, r.cell.reason])).toEqual([['Fills', NOT_REPORTED]])
   })
 
-  it('groups plug-ins by process with small multiples per market', () => {
-    const page = buildPage(sum, NO_FILTERS)
-    expect(page.plugins.map(p => p.process)).toEqual(['market-maker'])
-    expect(page.plugins[0].cards[0].multiples.map(m => m.label)).toEqual(['BTC', 'ETH'])
-    expect(page.std.map(c => c.title)).toEqual(['fills'])
+  it('leaves out a part nothing reports, never the engine\'s own', () => {
+    const none = sections({ ...sum, series: [] })
+    expect(none.map(p => [p.id, p.rows.length, p.quiet.length])).toEqual([['engine', 0, 2]])
   })
 
-  it('applies filters', () => {
-    const page = buildPage(sum, { ...NO_FILTERS, task: 'maker/eth' })
-    expect(page.tasks).toHaveLength(0)
-    expect(page.accounts[0].cells.placed.value).toBe(0.25)
+  it('narrows to what the search names: a task, an account or a market', () => {
+    const parts = sections(sum, ' ETH ')
+    // Only what matches: the engine's own figures name no task, so they leave with the rest.
+    expect(parts.map(p => p.id)).toEqual(['venues', 'processes'])
+    expect(parts[0].rows[0].n).toBe('15')
+    expect(sum.series.find(s => s.id === parts[1].rows[0].lead)?.task).toBe('market-maker/eth')
+    expect(searchSeries(sum.series, 'eth').map(s => s.metric)).toEqual(['venue.placed', 'market-maker:quote_edge'])
+    expect(searchSeries(sum.series, 'sim_a').filter(s => s.account).length).toBe(2)
   })
 
-  it('breaks a metric with an extra label down by its value, folded across tasks', () => {
+  it('finds a metric by its name, with all its series', () => {
+    const named = sum.defs.find(d => d.id === 'venue.placed')!
+    const byId = sections(sum, 'venue.placed')
+    expect(byId.map(p => p.id)).toEqual(['venues'])
+    expect(byId[0].rows.map(r => r.decl.id)).toEqual(['venue.placed'])
+    expect(byId[0].rows[0].cell.series.length).toBe(sum.series.filter(s => s.metric === 'venue.placed' && s.value !== null).length)
+    // By the name the page shows, whatever the case.
+    const word = sections(sum, byId[0].rows[0].name.toUpperCase())
+    expect(word.flatMap(p => p.rows.map(r => r.decl.id))).toContain(named.id)
+    expect(sections(sum, 'no such metric')).toEqual([])
+  })
+
+  it('counts a yes/no of several tasks instead of saying the "no" of one', () => {
+    const up = decl({ id: 'task.up', group: 'tasks', unit: 'bool', bands: { on: 'last', warn: null, bad: 0.5, worse: 'lower' } })
+    const of = (values: (number | null)[]) => sections({ now: 0, defs: [up], series: values.map((value, i) => series({ metric: 'task.up', task: `t/${i}`, value })) })[1].rows[0]
+    expect([of([1, 0, 1, null]).n, of([1, 0, 1, null]).unit]).toEqual(['2', 'of 3'])
+    expect([of([0]).n, of([0]).unit]).toEqual(['no', ''])
+  })
+
+  it('shows no figure and no unit for a breakdown', () => {
     const pauses = decl({ id: 'market-maker:pauses', name: 'pauses', group: 'plugin', owner: 'market-maker', kind: 'counter', extra: { name: 'reason', values: ['warmup', 'hedge_gate', 'other'] } })
-    const page = buildPage({
+    const [, own] = sections({
       now: 0, defs: [pauses], series: [
         series({ metric: pauses.id, task: 'market-maker/btc', extra: 'warmup', value: 0.01 }),
-        series({ metric: pauses.id, task: 'market-maker/eth', extra: 'warmup', value: 0.02 }),
         series({ metric: pauses.id, task: 'market-maker/eth', extra: 'hedge_gate', value: 0.05 }),
       ],
-    }, NO_FILTERS)
-    const card = page.plugins[0].cards[0]
-    expect(card.breakdown).toBe('reason')
-    expect(card.multiples.map(m => [m.label, m.cell.value])).toEqual([['hedge_gate', 0.05], ['warmup', 0.03]])
+    })
+    expect([own.rows[0].n, own.rows[0].unit]).toEqual(['', ''])
+  })
+
+  it('lists as out of band the series of running tasks and of the engine, bad first', () => {
+    const all = [
+      series({ metric: 'task.restarts', task: 'maker/btc', band: 'warn' }),
+      series({ metric: 'task.up', task: 'hedger/btc', band: 'bad' }),
+      series({ metric: 'proc.cpu', band: 'bad' }),
+      series({ metric: 'task.up', task: 'maker/btc', band: 'ok' }),
+    ]
+    all.push(series({ metric: 'task.up', task: 'maker/btc', band: 'bad' })) // between two restarts: its status says so
+    const held = holdBands(NOTHING_HELD, telling(all, new Set(['maker/btc'])), 1000)
+    expect(outOfBand(all, held).map(s => [s.metric, s.band])).toEqual([['proc.cpu', 'bad'], ['task.restarts', 'warn']])
+    expect(heldBand(held, all[1])).toBe('bad') // a stopped task's series is not listed, but its figure still is out of band
+  })
+
+  it('keeps a series listed for a minute after it is back within its limits, bad before warn', () => {
+    const a = series({ metric: 'task.restarts', task: 'maker/btc', band: 'warn' })
+    const c = series({ metric: 'proc.cpu', band: 'bad' })
+    let held = holdBands(NOTHING_HELD, [a, c], 1000)
+    const calm = [{ ...a, band: 'ok' as const }, { ...c, band: 'warn' as const }]
+    held = holdBands(held, calm, 1030)
+    expect(heldBand(held, calm[0])).toBe('warn')
+    expect(heldBand(held, calm[1])).toBe('bad') // the worst of the last minute
+    expect(outOfBand(calm, held).map(s => s.metric)).toEqual(['proc.cpu', 'task.restarts'])
+    // A task between two restarts is not running for a moment: its series is not noted then, and stays listed.
+    held = holdBands(held, [calm[1]], 1040)
+    expect(outOfBand(calm, held).map(s => s.metric)).toEqual(['proc.cpu', 'task.restarts'])
+    held = holdBands(held, calm, 1000 + HOLD_SECS)
+    expect(outOfBand(calm, held).map(s => [s.metric, heldBand(held, s)])).toEqual([['proc.cpu', 'warn']])
+    expect(held.last.has(a.id)).toBe(false)
+  })
+
+  it('opens a metric on the series asked for, else its worst, and lists them in a steady order', () => {
+    const d = metricDetail(sum, 'market-maker:quote_edge', null)!
+    expect(d.series.map(s => s.task)).toEqual(['market-maker/btc', 'market-maker/eth'])
+    expect(d.open?.task).toBe('market-maker/btc')
+    expect(d.scale.unit).toBe('bps')
+    const eth = d.series[1]
+    expect(metricDetail(sum, 'market-maker:quote_edge', eth.id)!.open).toBe(eth)
+    expect(metricDetail(sum, 'market-maker:quote_edge', -1)!.open?.task).toBe('market-maker/btc')
+    expect(metricDetail(sum, 'worker.rpc', null)).toMatchObject({ series: [], open: null })
+    expect(metricDetail(sum, 'no.such', null)).toBeNull()
+    const flagged = { ...sum, series: sum.series.map(s => (s.task === 'market-maker/eth' ? { ...s, band: 'warn' as const } : s)) }
+    expect(metricDetail(flagged, 'market-maker:quote_edge', null)!.series.map(s => s.task)).toEqual(['market-maker/eth', 'market-maker/btc'])
+  })
+
+  it('says where a series is measured', () => {
+    expect(seriesWhere({ account: 'hl', market: 'hl:perp:BTC', extra: null, host: 'manager' })).toBe('hl · hl:perp:BTC')
+    expect(seriesWhere({ account: null, market: null, extra: 'warmup', host: 'worker-1' }, 2)).toBe('warmup · worker-1')
+    expect(seriesWhere({ account: null, market: null, extra: null, host: 'manager' })).toBe('')
   })
 
   it('never sums quote amounts across currencies, and keeps a stale gauge greyed', () => {
@@ -139,39 +205,23 @@ describe('buildPage', () => {
     expect(cellOf([series({ value: 40, stale: true, flag: 'stale' })], age)).toMatchObject({ value: 40, flag: 'stale' })
   })
 
-  it('opens a drawer on the worst series, then the largest value, never an empty one', () => {
+  it('opens a metric on the worst series, then the largest value, never an empty one', () => {
     expect(leadIndex([series({ value: null }), series({ value: 0.4 }), series({ value: 0.2 })])).toBe(1)
     expect(leadIndex([series({ value: 0.9 }), series({ value: 0.1, band: 'warn' })])).toBe(1)
   })
-
-  it('isolates a card that fails to build', () => {
-    const bad = { ...sum, series: [...sum.series, { ...series({ metric: 'proc.cpu' }), spark: null as never }] }
-    const page = buildPage(bad, NO_FILTERS)
-    expect(page.engine[0].error).toBeTruthy()
-    expect(page.engine[1].error).toBeUndefined()
-  })
 })
 
-describe('plug-in pauses and coverage reasons', () => {
-  it('adds a "not live, no guard" row to the paused card', () => {
-    const q = decl({ id: 'mm:quoting', name: 'quoting', unit: 'bool', group: 'plugin', owner: 'mm' })
-    const p = decl({ id: 'mm:paused', name: 'paused', unit: 'bool', group: 'plugin', owner: 'mm', extra: { name: 'reason', values: ['warmup', 'other'] } })
-    const sum: MetricsSummary = {
-      now: 0, defs: [q, p], series: [
-        series({ metric: 'mm:quoting', task: 'mm/a', value: 0.4, spark: [[0, 0.4]] }),
-        series({ metric: 'mm:paused', task: 'mm/a', extra: 'warmup', value: 0.1, spark: [[0, 0.1]] }),
-      ],
-    }
-    const card = buildPage(sum, NO_FILTERS).plugins[0].cards.find(c => c.decl.name === 'paused')!
-    const gap = card.multiples.find(m => m.label === GAP_LABEL)!
-    expect(gap.cell.value).toBeCloseTo(0.5)
-  })
-
-  it('an account no feeder covers says so', () => {
-    const lag = decl({ id: 'fill.lag', kind: 'histogram', unit: 's', group: 'std', feeder: 'Orders', no_data: 'x', no_data_by_account: { b: 'not covered by Orders' } })
-    const placed = decl({ id: 'venue.placed', kind: 'counter', group: 'venues' })
-    const sum: MetricsSummary = { now: 0, defs: [lag, placed], series: [series({ metric: 'venue.placed', account: 'b', value: 1, spark: [[0, 1]] })] }
-    const row = buildPage(sum, NO_FILTERS).accounts[0]
-    expect(row.cells.fill_lag.reason).toBe('not covered by Orders')
+describe('upOfMeant', () => {
+  it('counts as not running only tasks meant to run: not one stopped on purpose, nor one the engine no longer has', () => {
+    const up = (task: string, value: number) => series({ metric: 'task.up', task, value })
+    const sum = {
+      metrics: [], status: {},
+      series: [up('watch/btc', 1), up('watch/eth', 0), up('dca/failed', 0), up('watch/gone', 0), series({ metric: 'task.restarts', task: 'watch/eth', value: 2 })],
+    } as unknown as MetricsSummary
+    const tasks = [{ key: 'watch/btc', status: 'running' }, { key: 'watch/eth', status: 'stopped' }, { key: 'dca/failed', status: 'failed' }]
+    const out = upOfMeant(sum, tasks)
+    expect(out.series.filter(s => s.metric === 'task.up').map(s => s.task)).toEqual(['watch/btc', 'dca/failed'])
+    // Every other series of a stopped task stays.
+    expect(out.series.filter(s => s.metric === 'task.restarts')).toHaveLength(1)
   })
 })

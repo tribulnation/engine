@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
-// The plan and confirm flow of a stack write against a fake engine: plan, a blocked plan,
-// confirm with the token, a 409 with the new plan, a failed apply.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+// The plan and confirm flow of a stack write that has no form (resume, pause, remove, release) against a fake engine:
+// plan, a blocked plan, confirm with the token, a 409 with the new plan, an apply that stopped part way, and where the
+// result shows afterwards. Editing and creating a stack are pages: `form/StackForm.test.ts`.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { get } from 'svelte/store'
+import { goto } from '$app/navigation'
 import StackWrite from './StackWrite.svelte'
-import { processes, setStacks, stacks, stacksLoaded, stackWrite } from '$lib/stores'
+import { lastWrite } from '$lib/pages/stacks/result'
+import { processes, selectedStack, setStacks, stacks, stacksLoaded, stackWrite } from '$lib/stores'
+import { toasts } from '$lib/ui/toast'
 import { fakeEngine, mount, settle } from '$lib/testing'
 import type { Call, Reply } from '$lib/testing'
-import type { Plan, Process, ProcessSchema, StackKind, StackState } from '$lib/types'
+import type { Plan, StackState } from '$lib/types'
 import fixture from '$lib/fixtures/stacks.json'
-import stackKinds from '$lib/fixtures/stack-kinds.json'
 
 const all = fixture.stacks as unknown as StackState[]
 const blockedPlan = fixture.blocked as unknown as Plan
@@ -25,13 +28,6 @@ function stack(name: string): StackState {
   return all.find(s => s.spec.name === name)!
 }
 
-/** The fake catalogue's answer for one asset: only `bitcoin` is catalogued. */
-function assetReply(id: string): Reply {
-  return id === 'bitcoin'
-    ? { json: { id: 'bitcoin', symbol: 'CHI', name: 'Bitcoin', accounts: ['hl'] } }
-    : { status: 404, json: { detail: `Asset '${id}' not catalogued.` } }
-}
-
 /** The blocked plan without its errors. */
 const clearPlan: Plan = { ...blockedPlan, token: 'tok-2', errors: [] }
 
@@ -40,8 +36,6 @@ beforeEach(() => {
   current = stack('demo-epsilon')
   writes = []
   calls = fakeEngine(c => {
-    if (c.method === 'GET' && c.path === '/stack-kinds') return { json: stackKinds }
-    if (c.method === 'GET' && c.path.startsWith('/assets/')) return assetReply(c.path.slice('/assets/'.length))
     if (c.method === 'GET') return current ? { json: current } : { status: 404, json: { detail: 'no such stack' } }
     const r = writes.shift()
     if (!r) throw new Error(`unexpected ${c.method} ${c.path}`)
@@ -56,9 +50,13 @@ afterEach(() => {
   processes.set([])
   stacksLoaded.set(false)
   stackWrite.set(null)
+  selectedStack.set(null)
+  lastWrite.set(null)
+  toasts.set([])
+  vi.mocked(goto).mockClear()
 })
 
-function open(props: { mode: 'create' | 'edit' | 'resume' | 'pause', name: string | null, focus?: string | null }) {
+function open(props: { mode: 'resume' | 'pause' | 'remove' | 'release', name: string }) {
   target = mount(StackWrite, props).target
 }
 
@@ -73,14 +71,17 @@ async function click(text: string | RegExp) {
   await settle()
 }
 
-async function type(input: HTMLInputElement, value: string) {
-  input.value = value
-  input.dispatchEvent(new Event('input'))
-  await settle()
-}
-
-const primary = () => target.querySelector<HTMLButtonElement>('.modal-foot .btn.primary')!
+/** The dialog's last button is the one that goes on: review the plan, confirm it, plan again. */
+const primary = () => target.querySelector<HTMLButtonElement>('footer .btn:last-child')!
+const said = () => get(toasts).map(t => t.message)
+/** A result where every step of `plan` went through. */
+const allDone = (plan: Plan) => ({ ok: true, reason: null, steps: plan.steps.map(s => ({ key: s.key, action: s.action, outcome: 'done', error: null })) })
 const writesSent = () => calls.filter(c => c.method !== 'GET')
+
+/** The plan in the dialog, a line per task it touches: "stop maker/epsilon" */
+const steps = () => [...target.querySelectorAll('.step')].map(s => s.textContent!.replace(/\s+/g, ' ').trim())
+/** What the dialog says besides the plan's own lines */
+const says = () => [...target.querySelectorAll('p.say')].map(s => s.textContent!.replace(/\s+/g, ' ').trim())
 
 describe('StackWrite', () => {
   it('plans, confirms with the token, shows a 409 plan, then a failed apply', async () => {
@@ -89,66 +90,100 @@ describe('StackWrite', () => {
     await settle()
     expect(writesSent()[0].body).toBeUndefined()
     expect(writesSent()[0].query.confirm).toBeUndefined()
-    expect(primary().textContent?.trim()).toBe('Apply again')
+    // As short as a task's dialog: a title, the plan's lines, two buttons.
+    expect(target.querySelector('[role="dialog"] h2')?.textContent?.trim()).toBe('Apply demo-epsilon again')
+    expect(primary().textContent?.trim()).toBe('Apply')
+    expect(says()).toEqual([])
 
     // The task moved meanwhile: the engine answers with the new plan.
     writes.push({ status: 409, json: { detail: { message: 'the plan changed since it was confirmed', reason: 'changed', plan: changed } } })
-    await click('Apply again')
+    await click('Apply')
     expect(writesSent()[1].query.confirm).toBe('tok-2')
     expect(writesSent()[1].body).toBeUndefined()
-    expect(target.querySelector('.notice')?.textContent).toContain('The plan changed since you reviewed it')
-    expect(target.textContent).toContain('new in this plan')
+    // What the first plan did and this one does not is named, so the reader does not have to compare the two.
+    expect(says()).toEqual(['The plan changed since you read it. Nothing was applied. No longer in it: stop maker/epsilon, stop hedger/epsilon, start maker/epsilon-chi.'])
+    expect(target.querySelector('.step .new')).not.toBeNull()
+    // Enter must not apply a plan that was not read: the focus is on the button that changes nothing.
+    expect(document.activeElement?.textContent?.trim()).toBe('Cancel')
 
     const step = changed.steps.find(s => s.action !== 'unchanged')!
     writes.push({ json: { plan: changed, result: { ok: false, reason: `${step.key} not running after 3s`, steps: [{ key: step.key, action: step.action, outcome: 'failed', error: 'not running after 3s' }] } } })
-    await click('Apply again')
+    await click('Apply')
     expect(writesSent()[2].query.confirm).toBe(changed.token)
-    expect(target.querySelector('.o-failed')?.textContent).toBe('Failed')
-    expect(target.textContent).toContain('The stack is marked failed')
+    expect(target.querySelector('.end.failed')?.textContent).toBe('failed')
+    expect(says()).toEqual([`It stopped part way: ${step.key} not running after 3s. The stack is marked failed.`])
+    expect(get(stackWrite)).toBeNull()
+    expect(said()).toEqual([])
+
+    // From a part-done apply the way on is a fresh plan, not the old token.
+    writes.push({ json: { plan: { ...changed, token: 'tok-9' } } })
+    await click('Plan again')
+    expect(writesSent()[3].query.confirm).toBeUndefined()
+    expect(says()).toEqual([])
+    expect(target.querySelector('.end.failed')).toBeNull()
+    expect(primary().textContent?.trim()).toBe('Apply')
   })
 
-  it('blocks on an error: nothing to confirm, only changing the stack', async () => {
+  it('says what went through in a toast, on the stack\'s own page as anywhere else', async () => {
+    const plan = fixture.resume as unknown as Plan
+    current = stack('demo-sigma')
+    writes = [{ json: { plan } }, { json: { plan, result: allDone(plan) } }]
+    selectedStack.set('demo-sigma')
+    open({ mode: 'resume', name: 'demo-sigma' })
+    await settle()
+    expect(steps()).toEqual(['start maker/sigma'])
+    expect(target.querySelector('.rest')?.textContent).toBe('2 unchanged')
+    await click('Apply')
+    expect(get(stackWrite)).toBeNull()
+    // No line that stays on the page: the page shows the stack as it is now.
+    expect(get(lastWrite)).toBeNull()
+    expect(said()).toEqual(['Applied demo-sigma again. Started maker/sigma, left 2 as they were.'])
+    toasts.set([])
+
+    target.remove()
+    lastWrite.set(null)
+    selectedStack.set(null)
+    writes = [{ json: { plan } }, { json: { plan, result: allDone(plan) } }]
+    open({ mode: 'resume', name: 'demo-sigma' })
+    await settle()
+    await click('Apply')
+    expect(said()).toEqual(['Applied demo-sigma again. Started maker/sigma, left 2 as they were.'])
+    expect(get(lastWrite)).toBeNull()
+  })
+
+  it('says a removed stack is gone in a toast, since its page is too', async () => {
+    const plan = fixture.remove as unknown as Plan
+    current = stack('demo-chi')
+    writes = [{ json: { plan } }, { json: { plan, result: allDone(plan) } }]
+    selectedStack.set('demo-chi')
+    open({ mode: 'remove', name: 'demo-chi' })
+    await settle()
+    expect(writesSent()[0]).toMatchObject({ method: 'DELETE', path: '/stacks/demo-chi' })
+    expect(steps()).toHaveLength(3)
+    expect(steps().every(s => s.startsWith('stop '))).toBe(true)
+    await click('Remove')
+    expect(said()).toEqual(['Removed demo-chi. Stopped 3 tasks.'])
+    expect(get(lastWrite)).toBeNull()
+  })
+
+  it('says so when the engine gives no plan, and asks again on request', async () => {
+    writes = [{ status: 500, json: { detail: 'manager is restarting' } }]
+    open({ mode: 'resume', name: 'demo-epsilon' })
+    await settle()
+    expect(target.querySelector('[role="alert"]')?.textContent).toBe('The engine gave no plan: manager is restarting')
+    writes.push({ json: { plan: clearPlan } })
+    await click('Ask again')
+    expect(target.querySelector('[role="alert"]')).toBeNull()
+    expect(primary().disabled).toBe(false)
+    expect(primary().textContent?.trim()).toBe('Apply')
+  })
+
+  it('blocks on an error: it is said in a line, and there is nothing to confirm', async () => {
     writes = [{ json: { plan: blockedPlan } }]
     open({ mode: 'resume', name: 'demo-epsilon' })
     await settle()
-    expect(target.querySelector('.f-block')?.textContent).toContain('size: Input should be less than or equal to 0.05')
-    expect(target.querySelector('.chip.c-red')?.textContent).toBe('Blocked')
+    expect(target.querySelector('.say.bad')?.textContent).toContain('size: Input should be less than or equal to 0.05')
     expect(primary().disabled).toBe(true)
-    expect(target.querySelector('.foot-why')?.textContent).toContain('errors above')
-  })
-
-  it('flags invalid params of the last plan back in the editor', async () => {
-    writes = [{ json: { plan: blockedPlan } }]
-    open({ mode: 'edit', name: 'demo-epsilon' })
-    await settle()
-    await click('Remove')
-    await click('Review plan')
-    expect(primary().disabled).toBe(true)
-    await click('Back to edit')
-    expect(target.textContent).toContain('The last plan found invalid params')
-  })
-
-  it('stops before overwriting a change made elsewhere (labels), and starts again from it', async () => {
-    writes = [{ json: { plan: clearPlan } }]
-    open({ mode: 'edit', name: 'demo-epsilon' })
-    await settle()
-    await click('Remove')
-    await click('Review plan')
-    expect(primary().disabled).toBe(false)
-
-    const epsilon = stack('demo-epsilon')
-    current = { ...epsilon, spec: { ...epsilon.spec, labels: { coin: 'epsilon', desk: 'b' } } }
-    await click(primary().textContent!.trim())
-    expect(writesSent()).toHaveLength(1)
-    expect(target.querySelector('.stale')?.textContent).toContain('changed elsewhere since you opened this (labels)')
-    expect(primary().disabled).toBe(true)
-
-    await click('Start again from the stored stack')
-    expect(target.querySelector('.stale')).toBeNull()
-    await click('Remove')
-    writes.push({ json: { plan: clearPlan } })
-    await click('Review plan')
-    expect((writesSent().at(-1)!.body as { labels: unknown }).labels).toEqual({ coin: 'epsilon', desk: 'b' })
   })
 
   it('pauses through a plan: every task stops, then the token', async () => {
@@ -160,236 +195,28 @@ describe('StackWrite', () => {
     await settle()
     expect(writesSent()[0]).toMatchObject({ method: 'POST', path: '/stacks/demo-alpha/pause', body: undefined })
     expect(writesSent()[0].query.confirm).toBeUndefined()
-    expect(target.querySelector('.sum-main')?.textContent).toBe('Stops 3 tasks')
-    expect(target.textContent).toContain('Every task of the stack stops, dependents first, hedgers too.')
-    expect(target.textContent).not.toContain('keeps running')
+    // The lines say it: no sentence about what a pause is, none that names a kind of task.
+    expect(steps()).toEqual(['stop maker/alpha', 'stop hedger/alpha', 'stop book-feed/alpha'])
+    expect(target.querySelectorAll('[role="dialog"] p')).toHaveLength(0)
+    expect(document.activeElement?.textContent?.trim()).toBe('Cancel')
 
-    const steps = pausePlan.steps.map(s => ({ key: s.key, action: 'stop', outcome: 'done', error: null }))
-    const result = { ok: true, reason: null, steps }
+    const done = pausePlan.steps.map(s => ({ key: s.key, action: 'stop', outcome: 'done', error: null }))
+    const result = { ok: true, reason: null, steps: done }
     writes.push({ json: { plan: pausePlan, result, stack: { ...alpha, status: 'paused', reason: 'paused by ui' } } })
-    await click('Stop 3 tasks and pause')
+    await click('Pause')
     expect(writesSent()[1].query.confirm).toBe(pausePlan.token)
     expect(get(stackWrite)).toBeNull()
+    expect(said()).toEqual(['Paused demo-alpha. Stopped 3 tasks.'])
   })
 
-  it('says a task param holds unfinished JSON, not a number', async () => {
-    const schema = { properties: { venue: { type: 'string' }, depth: { type: 'integer' }, extra: { type: 'object', additionalProperties: true, default: {} } } }
-    processes.set([{ name: 'book-feed', schema: schema as unknown as ProcessSchema } as Process])
-    open({ mode: 'edit', name: 'demo-epsilon', focus: 'book-feed/epsilon' })
+  it('keeps one line for a release: its tasks are not stopped', async () => {
+    const plan = { ...(fixture.remove as unknown as Plan), steps: [] }
+    current = stack('demo-chi')
+    writes = [{ json: { plan } }]
+    open({ mode: 'release', name: 'demo-chi' })
     await settle()
-    await type(target.querySelector<HTMLInputElement>('#stk-book-feed_epsilon-depth')!, '20')
-    const extra = target.querySelector<HTMLTextAreaElement>('#stk-book-feed_epsilon-extra')!
-    extra.value = '{"a": '
-    extra.dispatchEvent(new Event('input'))
-    await settle()
-    await click('Review plan')
-    expect(writesSent()).toHaveLength(0)
-    expect(extra.closest('.fg')!.querySelector('.ferr')?.textContent).toBe('Not valid JSON.')
-  })
-
-  it('opens the task it was sent for', async () => {
-    open({ mode: 'edit', name: 'demo-epsilon', focus: 'maker/epsilon' })
-    await settle()
-    expect(target.querySelector('.task.focus .t-key')?.textContent).toBe('maker/epsilon')
-  })
-})
-
-describe('StackWrite, class stacks', () => {
-  const kind = (stackKinds as unknown as StackKind[])[0]
-  /** A plan the engine blocks on the params, at their `loc` paths. */
-  const invalid: Plan = {
-    ...clearPlan, steps: [], token: 'tok-3',
-    errors: [{
-      id: 'engine.invalid-stack-params', message: 'market-group: invalid params: 2 error(s)', level: 'error',
-      data: { kind: 'market-group', errors: [
-        { loc: ['hedger', 'market'], msg: 'Field required', type: 'missing' },
-        { loc: ['bogus'], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' },
-      ] },
-    }],
-  }
-
-  const input = (id: string) => target.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`)!
-
-  it('creates from a kind: its form, no task editor, only the fields set', async () => {
-    current = null
-    open({ mode: 'create', name: null })
-    await settle()
-    expect(calls.some(c => c.path === '/stack-kinds')).toBe(true)
-    expect(target.textContent).toContain('Add task')
-    await click('Market group')
-    expect(target.textContent).not.toContain('Add task')
-    expect(target.querySelector('.kp-doc')?.textContent).toContain("One asset's hedger with its makers.")
-    // A label is the field's name; its type and what the value looks like are on hover.
-    expect(target.querySelector('label[for="kp-hedger-max_notional"]')?.textContent?.trim()).toBe('Max notional')
-    expect(target.querySelector('label[for="kp-hedger-max_notional"]')?.getAttribute('title')).toContain('decimal')
-    expect(target.querySelector('label[for="kp-asset"]')?.getAttribute('title')).toContain('Catalogue asset ID')
-    expect(target.querySelector('.kp .chip')).toBeNull()
-
-    await type(input('sw-name') as HTMLInputElement, 'chi')
-    await type(input('kp-asset') as HTMLInputElement, 'chi')
-    await type(input('kp-hedger-slippage') as HTMLInputElement, '0.0030')
-    await type(input('kp-hedger-max_notional') as HTMLInputElement, '5000')
-    input('kp-extra').value = '{"a": 1}'
-    input('kp-extra').dispatchEvent(new Event('input'))
-    await settle()
-
-    writes = [{ json: { plan: invalid } }]
-    await click('Review plan')
-    expect(writesSent()[0]).toMatchObject({ method: 'PUT', path: '/stacks/chi' })
-    expect(writesSent()[0].body).toEqual({
-      kind: 'market-group',
-      params: { asset: 'chi', hedger: { slippage: '0.0030' }, extra: { a: 1 } },
-      owner: null, labels: {}, description: null,
-    })
-    expect(target.querySelector('.f-block')?.textContent).toContain('hedger.market: Field required')
-    expect(primary().disabled).toBe(true)
-
-    await click('Back to edit')
-    expect(target.textContent).toContain('The last plan found invalid params')
-    const market = target.querySelector('label[for="kp-hedger-market"]')!.closest('.field')!
-    expect(market.querySelector('.ferr')?.textContent).toBe('Field required')
-    expect(target.querySelector('.kp > .alert')?.textContent).toContain('bogus: Extra inputs are not permitted')
-    expect(input('kp-hedger-slippage').value).toBe('0.0030')
-  })
-
-  it('names a new stack after its asset until a name is typed', async () => {
-    current = null
-    open({ mode: 'create', name: null })
-    await settle()
-    const name = input('sw-name') as HTMLInputElement
-    expect(target.querySelector('label[for="sw-name"]')?.textContent).toContain('e.g. demo-chi')
-    await click('Market group')
-    expect(target.querySelector('label[for="sw-name"]')?.textContent).toContain('follows the asset')
-    await type(input('kp-asset') as HTMLInputElement, 'bitcoin')
-    expect(name.value).toBe('bitcoin')
-    expect(target.querySelector('.ap-named')?.textContent).toBe('Bitcoin·CHI')
-    // An uncatalogued asset names it too.
-    await type(input('kp-asset') as HTMLInputElement, 'chi')
-    expect(name.value).toBe('chi')
-    expect(target.querySelector('.ap-unknown')).not.toBeNull()
-
-    writes = [{ json: { plan: clearPlan } }]
-    await click('Review plan')
-    expect(writesSent()[0]).toMatchObject({ method: 'PUT', path: '/stacks/chi', body: { params: { asset: 'chi' } } })
-    await click('Back to edit')
-
-    // A typed name stays, whatever the asset.
-    await type(name, 'chi-main')
-    await type(input('kp-asset') as HTMLInputElement, 'bitcoin')
-    expect(name.value).toBe('chi-main')
-  })
-
-  it('drops a name it filled in when the kind changes, and leaves a typed one', async () => {
-    current = null
-    open({ mode: 'create', name: null })
-    await settle()
-    const name = input('sw-name') as HTMLInputElement
-    await click('Market group')
-    await type(input('kp-asset') as HTMLInputElement, 'bitcoin')
-    expect(name.value).toBe('bitcoin')
-    await click('Tasks')
-    expect(name.value).toBe('')
-
-    await type(name, 'mine')
-    await click('Market group')
-    await type(input('kp-asset') as HTMLInputElement, 'bitcoin')
-    expect(name.value).toBe('mine')
-  })
-
-  it('refuses JSON that does not parse before asking for a plan', async () => {
-    current = null
-    open({ mode: 'create', name: null })
-    await settle()
-    await click('Market group')
-    await type(input('sw-name') as HTMLInputElement, 'chi')
-    input('kp-extra').value = '{"a": '
-    input('kp-extra').dispatchEvent(new Event('input'))
-    await settle()
-    await click('Review plan')
-    expect(writesSent()).toHaveLength(0)
-    const extra = target.querySelector('label[for="kp-extra"]')!.closest('.field')!
-    expect(extra.querySelector('.ferr')?.textContent).toBe('Not valid JSON.')
-  })
-
-  it('says a group holds an unfinished input in general terms', async () => {
-    current = null
-    open({ mode: 'create', name: null })
-    await settle()
-    await click('Market group')
-    await type(input('sw-name') as HTMLInputElement, 'chi')
-    await click('+ Add maker')
-    const overrides = target.querySelector<HTMLTextAreaElement>('[id^="kp-makers-"][id$="-overrides"]')!
-    overrides.value = '{"a": '
-    overrides.dispatchEvent(new Event('input'))
-    await settle()
-    await click('Review plan')
-    expect(writesSent()).toHaveLength(0)
-    const makers = target.querySelector('label[for="kp-makers"]')!.closest('.field')!
-    expect(makers.querySelector(':scope > .f-bot > .ferr')?.textContent).toBe('An input in it is not a number or JSON yet.')
-    expect(makers.textContent).toContain('Not valid JSON yet.')
-  })
-
-  it('drops the task editor\'s unfinished text when a kind is picked', async () => {
-    const schema = { properties: { depth: { type: 'integer' } } }
-    processes.set([{ name: 'book-feed', schema: schema as unknown as ProcessSchema } as Process])
-    current = null
-    open({ mode: 'create', name: null })
-    await settle()
-    await click(/Add task/)
-    await click('book-feed')
-    await type(input('stk-add-id') as HTMLInputElement, 'chi')
-    await click('Add book-feed/chi')
-    await type(input('stk-book-feed_chi-depth') as HTMLInputElement, 'abc')
-    await click('Market group')
-    await type(input('sw-name') as HTMLInputElement, 'chi')
-    await type(input('kp-asset') as HTMLInputElement, 'chi')
-    writes = [{ json: { plan: clearPlan } }]
-    await click('Review plan')
-    expect(target.querySelector('.foot-err')).toBeNull()
-    expect(writesSent()).toHaveLength(1)
-    expect((writesSent()[0].body as { kind: string }).kind).toBe('market-group')
-  })
-
-  it('loads the kind\'s form when starting again from a stack that became a class stack', async () => {
-    writes = [{ json: { plan: clearPlan } }]
-    open({ mode: 'edit', name: 'demo-epsilon' })
-    await settle()
-    expect(calls.some(c => c.path === '/stack-kinds')).toBe(false)
-    await click('Remove')
-    await click('Review plan')
-    const epsilon = stack('demo-epsilon')
-    current = { ...epsilon, spec: { ...epsilon.spec, kind: 'market-group', params: { asset: 'epsilon' }, tasks: [] } }
-    await click(primary().textContent!.trim())
-    await click('Start again from the stored stack')
-    expect(target.textContent).not.toContain('Loading the Market group form')
-    expect(input('kp-asset').value).toBe('epsilon')
-  })
-
-  it('edits a class stack by its params, keeping what was stored', async () => {
-    const epsilon = stack('demo-epsilon')
-    const params = { asset: 'epsilon', hedger: { market: 'hl::EPSILON' }, makers: [{ market: 'hl::EPSILON', quote: { size: '50' } }] }
-    // Stored as sent, a value at its default included: the edit sends only what differs from the defaults.
-    const stored = { ...params, extra: {} }
-    current = { ...epsilon, spec: { ...epsilon.spec, kind: 'market-group', params: stored } }
-    setStacks([current, ...all.filter(s => s !== epsilon)])
-    open({ mode: 'edit', name: 'demo-epsilon' })
-    await settle()
-    expect(target.querySelector('.kind-of')?.textContent).toContain('Market group')
-    expect(target.querySelector('.kind-of .kind-name')?.getAttribute('title')).toBe('market-group')
-    expect(target.textContent).not.toContain('Add task')
-    expect(input('kp-asset').value).toBe('epsilon')
-    expect(primary().disabled).toBe(true)
-
-    const killed = input('kp-killed') as HTMLInputElement
-    killed.click()
-    await settle()
-    expect(primary().disabled).toBe(false)
-    writes = [{ json: { plan: clearPlan } }]
-    await click('Review plan')
-    expect(writesSent()[0].body).toEqual({
-      kind: 'market-group',
-      params: { ...params, killed: true },
-      owner: epsilon.spec.owner, labels: epsilon.spec.labels, description: epsilon.spec.description,
-    })
+    expect(writesSent()[0]).toMatchObject({ method: 'DELETE', path: '/stacks/demo-chi', query: { release: 'true' } })
+    expect(says()).toEqual(['Its tasks keep running, unmanaged.'])
+    expect(primary().textContent?.trim()).toBe('Release')
   })
 })

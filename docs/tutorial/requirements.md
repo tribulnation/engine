@@ -109,15 +109,15 @@ tn engine sim
 09:18:34  tribulnation.engine.runtime               start quote/btc by config
 ```
 
-You asked for `quote/btc`, and the engine started `mid/btc` first, with the params the requirement gave. Open the **Graph** tab and choose **Instances**:
+You asked for `quote/btc`, and the engine started `mid/btc` first, with the params the requirement gave. Open **Processes** in the **⋯** menu at the top right, then its **Requirements** tab. It draws the running tasks:
 
-![The Graph tab: the task quote/btc with its bid, an arrow labelled "source", outlined in red, down to the task mid/btc with its mid.](../media/tutorial/graph.png)
+![The Requirements tab of the Processes page: the task quote/btc, with an arrow labelled "source", outlined in red, down to the task mid/btc.](../media/tutorial/graph.png)
 
 The arrow is the requirement, under the name you gave it.
 
 ## Stop the one below
 
-Stop `mid/btc`, from the dashboard or from a second terminal:
+Stop `mid/btc`, from a second terminal or with **Stop** on its page, which first lists every task it will stop:
 
 ```bash
 tn engine task stop mid btc

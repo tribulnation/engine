@@ -10,7 +10,7 @@
   .md :global(p) { margin: 0 0 6px; }
   .md :global(p:last-child) { margin-bottom: 0; }
   .md :global(code) {
-    font-family: var(--mono);
+    font-family: var(--font-data);
     font-size: 0.88em;
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -20,7 +20,7 @@
   .md :global(pre) {
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: var(--r);
+    border-radius: var(--radius);
     padding: 8px 10px;
     overflow-x: auto;
     margin: 6px 0;

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { HistoryPoint, MetricDecl, SeriesSummary, WindowRow } from './metrics'
 import {
-  appendWindows, bandOf, pinnedX, resolvedBands, thresholds, bandSummary, bucketBars, bucketQuantile, declLookup, diagramOf, filterOptions, filterSeries,
-  fmtParts, fmtRate, fmtValue, headline, pointValue, rangeBounds, sparkPath, synthBuckets, windowSecs,
+  appendWindows, bandOf, pinnedX, resolvedBands, thresholds, bucketBars, bucketQuantile, declLookup, diagramOf,
+  fmtParts, fmtRate, fmtValue, headline, limitLead, limitsOf, metricHref, metricName, pointValue, rangeBounds, scaleOf, sparkPath, synthBuckets, ticksOf,
+  windowSecs,
 } from './metricsData'
 
 const decl = (o: Partial<MetricDecl>): MetricDecl => ({
@@ -87,12 +88,6 @@ describe('bands', () => {
     expect(bandOf(-400, abs)).toBe('warn')
     expect(bandOf(-100, abs)).toBe('ok')
   })
-  it('counts and orders the flagged series, bad first', () => {
-    const s = [series({ id: 1, band: 'warn' }), series({ id: 2, band: 'ok' }), series({ id: 3, band: 'bad' })]
-    const sum = bandSummary(s)
-    expect([sum.bad, sum.warn]).toEqual([1, 1])
-    expect(sum.worst.map(x => x.id)).toEqual([3, 1])
-  })
 })
 
 describe('diagrams', () => {
@@ -122,15 +117,45 @@ describe('lookup and filters', () => {
     expect(look({ metric: 'task.up' })?.plugin).toBe(false)
     expect(look({ metric: 'nope' })).toBeNull()
   })
-  it('filters by task, account and market, keeping series without that label', () => {
-    const s = [
-      series({ id: 1, task: 'maker/btc', account: 'sim_a', market: 'sim_a:perp:BTC' }),
-      series({ id: 2, task: 'maker/eth', account: 'sim_a', market: 'sim_a:perp:ETH' }),
-      series({ id: 3 }),
-    ]
-    expect(filterSeries(s, { task: 'maker/btc', account: '', market: '' }).map(x => x.id)).toEqual([1, 3])
-    expect(filterSeries(s, { task: '', account: 'sim_b', market: '' }).map(x => x.id)).toEqual([3])
-    expect(filterOptions(s)).toEqual({ task: ['maker/btc', 'maker/eth'], account: ['sim_a'], market: ['sim_a:perp:BTC', 'sim_a:perp:ETH'] })
+  it('names a metric in words, and a strategy\'s own by its declared name', () => {
+    expect(metricName(decl({ id: 'proc.loop_lag', name: 'loop_lag' }))).toBe('Event loop lag')
+    expect(metricName(decl({ id: 'watch:spread', name: 'spread' }))).toBe('Spread')
+    expect(metricName(decl({ id: 'maker:quote_edge', name: 'quote_edge' }))).toBe('Quote edge')
+  })
+  it('links to a metric and its series, keeping the span and the search it came from', () => {
+    expect(metricHref('watch:spread')).toBe('/metrics?metric=watch%3Aspread')
+    expect(metricHref('task.restarts', 7, { range: 'live', q: '' })).toBe('/metrics?metric=task.restarts&series=7')
+    expect(metricHref('task.restarts', 7, { range: '24h', q: 'btc' })).toBe('/metrics?metric=task.restarts&series=7&range=24h&q=btc')
+  })
+  it('puts a column of values in one unit with one number of decimals', () => {
+    const rtt = scaleOf(decl({ kind: 'histogram', unit: 's' }), [0.0159, 0.00593, null])
+    expect([rtt.unit, rtt.n(0.0159), rtt.n(0.00593), rtt.n(null), rtt.n(0)]).toEqual(['ms', '15.9', '5.9', '–', '0'])
+    const rate = scaleOf(decl({ kind: 'counter' }), [3 / 60, 0.2 / 60])
+    expect([rate.unit, rate.n(3 / 60), rate.n(0.2 / 60)]).toEqual(['/min', '3.00', '0.20'])
+    const whole = scaleOf(decl({ kind: 'counter' }), [3 / 60, 1 / 60, 0])
+    expect([whole.n(3 / 60), whole.n(0)]).toEqual(['3', '0'])
+    // A page that reads one rate in several places sets its period, whatever the column's largest value.
+    const hourly = scaleOf(decl({ kind: 'counter' }), [0, 1 / 60], null, 'h')
+    expect([hourly.unit, hourly.n(1 / 60)]).toEqual(['/h', '60'])
+    const share = scaleOf(decl({ unit: 'ratio' }), [0.559, 0.2])
+    expect([share.unit, share.n(0.559)]).toEqual(['%', '55.9'])
+    expect(scaleOf(decl({ kind: 'histogram', unit: 's' }), [0.25, 0.000001]).n(0.000001)).toBe('<1') // too small for the column's unit, not "0"
+    const held = scaleOf(decl({ unit: 'bool' }), [0.9, 0.425]) // a yes/no gauge reads as the share of time it held
+    expect([held.unit, held.n(0.425)]).toEqual(['%', '42.5'])
+  })
+  it('gives an axis round ticks in the unit shown', () => {
+    expect(ticksOf(0, 0.045, 1000)).toEqual([{ at: 0, label: '0' }, { at: 0.02, label: '20' }, { at: 0.04, label: '40' }])
+    expect(ticksOf(0, 1.15, 1).map(t => t.label)).toEqual(['0.0', '0.5', '1.0'])
+    expect(ticksOf(5, 5, 1)).toEqual([])
+  })
+  it('reads the limits of a band in the order they are crossed', () => {
+    const up = { on: 'p99' as const, warn: 0.05, bad: 0.25, worse: 'higher' as const }
+    expect(limitsOf(up)).toEqual([{ state: 'warn', at: 0.05 }, { state: 'bad', at: 0.25 }])
+    expect(limitLead(up, 'warn')).toBe('warn from ')
+    const down = { on: 'last' as const, warn: 0.15, bad: 0.1, worse: 'lower' as const }
+    expect(limitLead(down, 'bad')).toBe('bad under ')
+    expect(limitLead({ ...up, abs: true }, 'warn')).toBe('warn beyond ±')
+    expect(limitsOf(null)).toEqual([])
   })
 })
 

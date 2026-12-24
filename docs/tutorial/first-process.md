@@ -60,7 +60,7 @@ tn engine sim
 ```
 13:22:49  tribulnation.engine.runtime               start mid/btc by config
 Sim manager  http://localhost:3121  db=engine.sim.db  markets=sim:perp:BTC
-sim panel: http://localhost:3121/ (Sim tab)
+sim panel: http://localhost:3121/sim
 INFO:     Started server process [4156171]
 13:22:50  mid.Mid                                   mid 60004.85
 INFO:     Uvicorn running on http://localhost:3121 (Press CTRL+C to quit)
@@ -68,9 +68,9 @@ INFO:     Uvicorn running on http://localhost:3121 (Press CTRL+C to quit)
 13:22:52  mid.Mid                                   mid 60010.65
 ```
 
-Open http://localhost:3121. Your task is running (1), and its log is there too (2):
+Open http://localhost:3121 and click `mid/btc`. Your task is running (1), and its log is below, newest line first (2):
 
-![The dashboard with one running task, mid/btc, marked 1, and its log, marked 2: one "mid" line per second.](../media/tutorial/first-process.png)
+![The page of the task mid/btc: its name and how long it has been running, marked 1, and its log, marked 2, with one "mid" line per second.](../media/tutorial/first-process.png)
 
 Stop everything with Ctrl-C.
 

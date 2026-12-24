@@ -17,7 +17,7 @@
   export let value: number | null = null
   export let quantiles: DiagramInput['quantiles'] = null
   export let buckets: Buckets | null = null
-  /** Draw this template instead of the declared one (the drawer's distribution) */
+  /** Draw this template instead of the declared one (the metric page's distribution) */
   export let force: 'histogram' | null = null
   export let caption = true
 
@@ -29,7 +29,7 @@
   $: ok = !!dia && Number.isFinite(v) && (TEMPLATES as Record<string, string[]>)[dia.template].every(k => typeof dia?.bindings[k] === 'string')
   $: input = {
     value: v, live, decl, bindings: dia?.bindings ?? {},
-    // The drawer's distribution (`force`) always draws the real buckets, even with no value in the last minute.
+    // The distribution (`force`) always draws the real buckets, even with no value in the last minute.
     quantiles: live ? quantiles : null, buckets: live || force ? buckets : null,
   } satisfies DiagramInput
 </script>
@@ -44,25 +44,25 @@
 <style>
   .dia { margin: 0; }
   .dia :global(svg) { display: block; width: 100%; height: auto; max-height: 150px; overflow: visible; }
-  figcaption { font-size: var(--fs-label); color: var(--text-3); text-align: right; margin-top: 2px; }
+  figcaption { font-size: 12px; color: var(--muted-2); text-align: right; margin-top: 2px; }
 
-  .dia :global(.axis) { stroke: var(--border-strong); stroke-width: 1.5; }
-  .dia :global(.lbl) { font-size: 11px; fill: var(--text-2); }
+  .dia :global(.axis) { stroke: var(--border-2); stroke-width: 1; }
+  .dia :global(.lbl) { font-size: 11px; fill: var(--muted); }
   .dia :global(.lbl.strong) { fill: var(--text); font-weight: 600; }
-  .dia :global(.tick) { font-family: var(--mono); font-size: 9.5px; fill: var(--text-3); }
-  .dia :global(.val) { font-family: var(--mono); font-size: 12.5px; font-weight: 600; fill: var(--text); }
-  .dia :global(.val .lbl) { font-family: Inter, sans-serif; font-weight: 400; }
+  .dia :global(.tick) { font-family: var(--font-data); font-size: 9.5px; fill: var(--muted-2); }
+  .dia :global(.val) { font-family: var(--font-data); font-size: 12.5px; font-weight: 600; fill: var(--text); }
+  .dia :global(.val .lbl) { font-family: var(--font-body); font-weight: 400; }
   .dia :global(.zone.ok) { fill: var(--green); opacity: .28; }
   .dia :global(.zone.warn) { fill: var(--yellow); opacity: .38; }
   .dia :global(.zone.bad) { fill: var(--red); opacity: .38; }
-  .dia :global(.mark) { stroke: var(--text-2); stroke-width: 1.5; }
+  .dia :global(.mark) { stroke: var(--muted); stroke-width: 1.5; }
   .dia :global(.mark.end) { stroke: var(--blue); }
-  .dia :global(.mark.ghost) { stroke: var(--text-3); stroke-dasharray: 3 3; }
+  .dia :global(.mark.ghost) { stroke: var(--muted-2); stroke-dasharray: 3 3; }
   .dia :global(.gap) { stroke: var(--text); stroke-width: 1.3; }
   .dia :global(.head) { fill: var(--text); }
-  .dia :global(.dot) { fill: var(--blue); stroke: var(--surface); stroke-width: 2; }
-  .dia :global(.bracket) { fill: none; stroke: var(--text-3); stroke-width: 1; }
-  .dia :global(.track) { fill: var(--surface-3); }
+  .dia :global(.dot) { fill: var(--blue); stroke: var(--bg); stroke-width: 2; }
+  .dia :global(.bracket) { fill: none; stroke: var(--muted-2); stroke-width: 1; }
+  .dia :global(.track) { fill: var(--surface-2); }
   .dia :global(.fill) { fill: var(--blue); }
   .dia :global(.fill.b-warn) { fill: var(--yellow); }
   .dia :global(.fill.b-bad) { fill: var(--red); }
@@ -76,13 +76,11 @@
   .dia :global(.bar) { fill: var(--blue); opacity: .55; }
   .dia :global(.pin) { stroke-width: 1.3; }
   .dia :global(.pin.p50) { stroke: var(--text); }
-  .dia :global(.pin.p90) { stroke: var(--yellow); stroke-dasharray: 3 2; }
-  .dia :global(.pin.p99) { stroke: var(--red); stroke-dasharray: 3 2; }
-  /* A halo in the panel colour keeps pin labels readable where another pin crosses them. */
-  .dia :global(.pin-lbl) { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
-  .dia :global(.pin-lbl.p50) { fill: var(--text); }
-  .dia :global(.pin-lbl.p90) { fill: var(--yellow); }
-  .dia :global(.pin-lbl.p99) { fill: var(--red); }
-  .dia :global(.evt) { stroke: var(--blue); stroke-width: 2; stroke-linecap: round; }
+  .dia :global(.pin.p90) { stroke: var(--muted); stroke-dasharray: 5 2; }
+  .dia :global(.pin.p99) { stroke: var(--muted); stroke-dasharray: 2 2; }
+  /* A halo in the page's colour keeps pin labels readable where another pin crosses them. */
+  .dia :global(.pin-lbl) { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
+  .dia :global(.pin-lbl) { fill: var(--text); }
+      .dia :global(.evt) { stroke: var(--blue); stroke-width: 2; stroke-linecap: round; }
   .dia :global(.needle) { fill: var(--text); }
 </style>

@@ -36,9 +36,9 @@ class Mid(Process[MidParams]):
         self.mid.set((book.best_bid.price + book.best_ask.price) / 2)
 ```
 
-Start it once per market, and each task gets its own row (1), live values (2) and log. Here is the [tutorial](tutorial/index.md)'s version, on the simulator:
+Start it once per market, and each task gets its own page (1), live values (2) and log. Here is the [tutorial](tutorial/index.md)'s version, on the simulator:
 
-![The dashboard with two running tasks, mid/btc and mid/eth. The selected task, marked 1, shows its params, its mid State, marked 2, and its log.](media/tutorial/dashboard.png)
+![The page of the task mid/btc on the dashboard, on its State tab: its name and how long it has been running, marked 1, and its mid State with the current value, marked 2.](media/tutorial/dashboard.png)
 
 ## What you get
 
