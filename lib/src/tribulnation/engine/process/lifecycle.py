@@ -242,7 +242,10 @@ class RestartPolicy:
 
     The backed-off delay, capped at `max_delay`, then spread by `jitter`.
     """
-    delay = self.delay * self.backoff ** max(consecutive - 1, 0)
+    try:
+      delay = self.delay * self.backoff ** max(consecutive - 1, 0)
+    except OverflowError:  # about 1,000 doublings: past any cap
+      delay = math.inf if self.delay else 0.0
     if self.max_delay is not None:
       delay = min(delay, self.max_delay)
     if self.jitter:
