@@ -391,6 +391,14 @@ async def test_backoff_delay_sequence():
   assert constant.longest_delay == 5
 
 
+async def test_backoff_stays_capped_after_thousands_of_failures():
+  """A task that keeps failing for days waits `max_delay`, with no overflow."""
+  policy = RestartPolicy(on='error', delay=5, backoff=2, max_delay=120)
+  assert policy.delay_before(5000) == 120
+  no_delay = RestartPolicy(on='error', backoff=2)
+  assert no_delay.delay_before(5000) == 0
+
+
 async def test_jitter_spreads_the_delay():
   """Each wait is the backed-off, capped delay times a factor within 1 ± jitter."""
   policy = RestartPolicy(on='error', delay=5, backoff=2, max_delay=30, jitter=0.5)
